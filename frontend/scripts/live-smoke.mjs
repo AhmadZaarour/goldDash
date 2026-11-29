@@ -128,11 +128,16 @@ try {
   assert.equal(sale.status(), 201, await sale.text());
   await page.getByRole("dialog").waitFor({ state: "detached" });
   await nav("Cash drawer");
-  await page
-    .locator(".filters")
-    .getByLabel("Location", { exact: true })
-    .selectOption({ label: "Main showroom" });
-  await expect(cashStat("Customer receipts")).toHaveText("$125.25");
+  const cashLocation = page.locator(".filters").getByLabel("Location", { exact: true });
+  // Retry if the location selection is lost while the Cash drawer opens.
+  await expect(async () => {
+    const [selectedLocation] = await cashLocation.selectOption(
+      { label: "Main showroom" },
+      { timeout: 2000 },
+    );
+    await expect(cashLocation).toHaveValue(selectedLocation, { timeout: 1000 });
+    await expect(cashStat("Customer receipts")).toHaveText("$125.25", { timeout: 2000 });
+  }).toPass({ timeout: 15000 });
   await page.getByRole("button", { name: "Expense", exact: true }).click();
   await page
     .getByRole("dialog")

@@ -4,7 +4,7 @@ import Decimal from "decimal.js";
 import { all, get, raw, Operation, type Row } from "./api";
 import { useCan } from "./session";
 import { useLanguage } from "./i18n";
-import { useGoldQuote } from "./gold-price";
+import { isFreshQuote, useGoldQuote } from "./gold-price";
 import { useLocationValues } from "./location-settings";
 import { ServiceSaleButton } from "./servicing";
 import { resizePhoto } from "./item-photo";
@@ -652,6 +652,8 @@ export function WeightTradeForm({
 }) {
   const { t } = useLanguage();
   const quote = useGoldQuote();
+  const freshQuote =
+    !quote.isError && isFreshQuote(quote.data) ? quote.data : undefined;
   const purities = useQuery({
     queryKey: ["options", "factory-purities"],
     queryFn: () => all("/goldpurities"),
@@ -663,14 +665,17 @@ export function WeightTradeForm({
   const op = useRef(new Operation());
   const suggested = useRef(false);
   useEffect(() => {
-    if (quote.data && !quote.data.stale && !suggested.current) {
-      suggested.current = true;
-      setHead((v) => ({
-        ...v,
-        gold_price_usd: new Decimal(quote.data.gram_24k_usd).toFixed(4),
-      }));
-    }
-  }, [quote.data]);
+    if (external || !freshQuote || suggested.current) return;
+    suggested.current = true;
+    setHead((values) =>
+      values.gold_price_usd === undefined
+        ? {
+            ...values,
+            gold_price_usd: new Decimal(freshQuote.gram_24k_usd).toFixed(4),
+          }
+        : values,
+    );
+  }, [external, freshQuote, setHead]);
   async function submit(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
@@ -743,6 +748,7 @@ export function WeightTradeForm({
           set={setHead}
         />
         <GoldRows rows={rows} set={setRows} making />
+        {external && quote.data && !freshQuote && <p>{t("Stale quote")}</p>}
         {rows.map((row, i) => {
           const purity = purities.data?.find(
             (p) => p.id === Number(row.purity_id),
@@ -756,7 +762,7 @@ export function WeightTradeForm({
                   : new Decimal(String(purity.purity)).div("99.5");
               price = new Decimal(
                 String(
-                  external ? quote.data?.gram_24k_usd : head.gold_price_usd,
+                  external ? freshQuote?.gram_24k_usd : head.gold_price_usd,
                 ),
               )
                 .mul(factor)
@@ -788,7 +794,7 @@ export function WeightTradeForm({
           columns={stockColumns()}
         />
       </fieldset>
-      <ErrorBox error={error} />
+      <ErrorBox error={error || (external && quote.error)} />
       <footer>
         <button disabled={busy || !rows.length}>
           {t(busy ? "Working…" : "Confirm")}
@@ -1072,11 +1078,13 @@ function ReceiptPhoto({
 }: {
   invoiceId: number;
   value: Values;
-  change: (next: Values) => void;
+  change: (token: string) => void;
   busy: (value: boolean) => void;
 }) {
   const { t } = useLanguage();
   const [error, setError] = useState<unknown>();
+  const upload = useRef<AbortController>(null);
+  useEffect(() => () => upload.current?.abort(), []);
   return (
     <>
       <label>
@@ -1086,8 +1094,11 @@ function ReceiptPhoto({
           accept="image/jpeg,image/png,image/webp"
           capture="environment"
           onChange={async (e) => {
-            const file = e.target.files?.[0];
-            if (!file) return;
+            const file = e.currentTarget.files?.[0];
+            if (!file || upload.current) return;
+            e.currentTarget.value = "";
+            const controller = new AbortController();
+            upload.current = controller;
             busy(true);
             setError(undefined);
             try {
@@ -1098,14 +1109,18 @@ function ReceiptPhoto({
                     method: "POST",
                     body: await resizePhoto(file),
                     headers: { "Content-Type": "image/jpeg" },
+                    signal: controller.signal,
                   },
                 )
               ).json();
-              change({ ...value, photo_token: response.token });
+              if (!controller.signal.aborted) change(response.token);
             } catch (err) {
-              setError(err);
+              if (!controller.signal.aborted) setError(err);
             } finally {
-              busy(false);
+              if (!controller.signal.aborted) {
+                upload.current = null;
+                busy(false);
+              }
             }
           }}
         />
@@ -1115,31 +1130,29 @@ function ReceiptPhoto({
     </>
   );
 }
-export function ShowroomReceipts() {
+function ShowroomReceiptForm({
+  invoiceId,
+  close,
+}: {
+  invoiceId: number;
+  close: () => void;
+}) {
   const { t } = useLanguage();
-  const can = useCan();
-  const [selected, setSelected] = useState<Row>();
-  const [rows, setRows] = useState<Values[]>([{ _key: crypto.randomUUID() }]);
+  const [rows, setRows] = useState<Values[]>(() => [
+    { _key: crypto.randomUUID() },
+  ]);
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<unknown>();
   const op = useRef(new Operation());
-  const pending = useQuery({
-    queryKey: ["list", "pending-receipts"],
-    queryFn: () => get<Row[]>("/operations/pending-receipts"),
-  });
-  const done = useDone(() => {
-    setSelected(undefined);
-    setRows([{ _key: crypto.randomUUID() }]);
-  });
-  if (!pending.data?.length && !pending.error) return null;
+  const done = useDone(close);
   async function receive(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
     setError(undefined);
     try {
       await op.current.send(
-        `/operations/weight-internal-invoices/${selected!.invoice_id}/receive`,
+        `/operations/weight-internal-invoices/${invoiceId}/receive`,
         {
           pieces: rows.map((r) => ({
             product_id: Number(r.product_id),
@@ -1158,6 +1171,78 @@ export function ShowroomReceipts() {
     }
   }
   return (
+    <Modal title="Register received pieces" close={close}>
+      <form onSubmit={receive}>
+        <fieldset disabled={busy || uploading}>
+          <p>
+            {t(
+              "Enter pieces from this invoice. Their total weight cannot exceed the remaining weight for each purity.",
+            )}
+          </p>
+          {rows.map((row, i) => (
+            <section className="line-item" key={String(row._key)}>
+              <Fields
+                fields={[product, weight]}
+                values={row}
+                set={(next) =>
+                  setRows(rows.map((r, j) => (i === j ? next : r)))
+                }
+              />
+              <ReceiptPhoto
+                invoiceId={invoiceId}
+                value={row}
+                change={(token) =>
+                  setRows((current) =>
+                    current.map((r) =>
+                      r._key === row._key ? { ...r, photo_token: token } : r,
+                    ),
+                  )
+                }
+                busy={setUploading}
+              />
+              {rows.length > 1 && (
+                <button
+                  type="button"
+                  className="ghost"
+                  onClick={() => setRows(rows.filter((_, j) => i !== j))}
+                >
+                  {t("Remove")}
+                </button>
+              )}
+            </section>
+          ))}
+          <button
+            type="button"
+            className="secondary"
+            onClick={() => setRows([...rows, { _key: crypto.randomUUID() }])}
+          >
+            {t("Add piece")}
+          </button>
+        </fieldset>
+        <ErrorBox error={error} />
+        <footer>
+          <button disabled={busy || uploading}>
+            {t(busy ? "Working…" : "Register received pieces")}
+          </button>
+        </footer>
+      </form>
+    </Modal>
+  );
+}
+
+export function ShowroomReceipts() {
+  const { t } = useLanguage();
+  const can = useCan();
+  const [selected, setSelected] = useState<{
+    invoiceId: number;
+    key: string;
+  }>();
+  const pending = useQuery({
+    queryKey: ["list", "pending-receipts"],
+    queryFn: () => get<Row[]>("/operations/pending-receipts"),
+  });
+  if (!selected && !pending.data?.length && !pending.error) return null;
+  return (
     <section className="panel">
       <h2>{t("Factory stock awaiting piece registration")}</h2>
       <ErrorBox error={pending.error} />
@@ -1168,12 +1253,14 @@ export function ShowroomReceipts() {
             <ReferenceName resource="goldpurities" value={row.purity_id} /> ·{" "}
             <bdi>{text(row.remaining_weight)} g</bdi>
           </p>
-          {can.employee && (
+          {can.admin && (
             <button
-              onClick={() => {
-                setSelected(row);
-                setError(undefined);
-              }}
+              onClick={() =>
+                setSelected({
+                  invoiceId: Number(row.invoice_id),
+                  key: crypto.randomUUID(),
+                })
+              }
             >
               {t("Register received pieces")}
             </button>
@@ -1181,65 +1268,15 @@ export function ShowroomReceipts() {
         </div>
       ))}
       {selected && (
-        <Modal
-          title="Register received pieces"
-          close={() => setSelected(undefined)}
-        >
-          <form onSubmit={receive}>
-            <fieldset disabled={busy || uploading}>
-              <p>
-                {t(
-                  "Enter pieces from this invoice. Their total weight cannot exceed the remaining weight for each purity.",
-                )}
-              </p>
-              {rows.map((row, i) => (
-                <section className="line-item" key={String(row._key)}>
-                  <Fields
-                    fields={[product, weight]}
-                    values={row}
-                    set={(next) =>
-                      setRows(rows.map((r, j) => (i === j ? next : r)))
-                    }
-                  />
-                  <ReceiptPhoto
-                    invoiceId={Number(selected.invoice_id)}
-                    value={row}
-                    change={(next) =>
-                      setRows((current) =>
-                        current.map((r) => (r._key === row._key ? next : r)),
-                      )
-                    }
-                    busy={setUploading}
-                  />
-                  {rows.length > 1 && (
-                    <button
-                      type="button"
-                      className="ghost"
-                      onClick={() => setRows(rows.filter((_, j) => i !== j))}
-                    >
-                      {t("Remove")}
-                    </button>
-                  )}
-                </section>
-              ))}
-              <button
-                type="button"
-                className="secondary"
-                onClick={() =>
-                  setRows([...rows, { _key: crypto.randomUUID() }])
-                }
-              >
-                {t("Add piece")}
-              </button>
-            </fieldset>
-            <ErrorBox error={error} />
-            <footer>
-              <button disabled={busy || uploading}>
-                {t(busy ? "Working…" : "Register received pieces")}
-              </button>
-            </footer>
-          </form>
-        </Modal>
+        <ShowroomReceiptForm
+          key={selected.key}
+          invoiceId={selected.invoiceId}
+          close={() =>
+            setSelected((current) =>
+              current === selected ? undefined : current,
+            )
+          }
+        />
       )}
     </section>
   );

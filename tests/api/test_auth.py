@@ -1,7 +1,9 @@
 from uuid import uuid4
 
 import pytest
+from fastapi import HTTPException
 from httpx import AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.schemas.auth import TokenResponse
 
@@ -147,6 +149,26 @@ async def test_refresh_rotates_token(client: AsyncClient):
         json={"refresh_token": tokens["refresh_token"]},
     )
     assert old_token_response.status_code == 401
+
+
+async def test_refresh_token_survives_temporary_account_lookup_failure(client, monkeypatch):
+    tokens = await login_user(client)
+    payload = {"refresh_token": tokens["refresh_token"]}
+
+    async def unavailable(*args, **kwargs):
+        raise HTTPException(503, "Account lookup temporarily unavailable")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(AsyncSession, "get", unavailable)
+        failed = await client.post("/api/v1/auth/refresh", json=payload)
+        assert failed.status_code == 503
+
+    recovered = await client.post("/api/v1/auth/refresh", json=payload)
+    assert recovered.status_code == 200, recovered.text
+    assert recovered.json()["refresh_token"] != tokens["refresh_token"]
+
+    reused = await client.post("/api/v1/auth/refresh", json=payload)
+    assert reused.status_code == 401
 
 
 async def test_logout_revokes_refresh_token(client: AsyncClient):

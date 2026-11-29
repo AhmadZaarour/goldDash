@@ -57,6 +57,8 @@ export function MonthlyProfitView() {
       );
     },
     enabled: month === null || /^\d{4}-(0[1-9]|1[0-2])$/.test(month),
+    refetchInterval: month === null ? 60_000 : false,
+    refetchOnWindowFocus: month === null ? "always" : false,
   });
   const data = report.data;
   return (

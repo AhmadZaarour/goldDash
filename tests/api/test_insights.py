@@ -2,17 +2,28 @@ from datetime import UTC, datetime
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app.api.v1 import insights as insights_api
 from app.core.config import settings
-from app.models import Purchase, PurchaseItem, Sale, SaleItem
+from app.models import (
+    GoldPurity,
+    InventoryItem,
+    Product,
+    Purchase,
+    PurchaseItem,
+    Sale,
+    SaleItem,
+    SupplierLedgerEntry,
+)
 from app.models.cashLedger import CashEntry
 from app.models.itemReturn import ItemReturn
 from tests.api.test_backend_access import headers_for
 from tests.api.test_locations import test_create_location as make_location
+from tests.api.test_making_charge_per_gram import buy
 from tests.api.test_purchase import test_create_purchase as make_purchase
 from tests.api.test_sale import test_create_sale_stock as make_bulk_sale
+from tests.api.test_workspaces import header, shop
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 URL = "/api/v1/insights/monthly-profit"
@@ -67,6 +78,26 @@ async def outflow(client, factory, location, kind, amount, at):
         await db.commit()
 
 
+async def post_customer_item_sale(client, factory, location_id, item_id, price, *, has_ounce=True):
+    response = await client.post(
+        "/api/v1/sales/item",
+        json={
+            "location_id": location_id,
+            "items": [{"inventory_item_id": item_id, "sell_price": price, "discount": "0"}],
+        },
+        headers=header("showroom"),
+    )
+    assert response.status_code == 201, response.text
+    async with factory() as db:
+        sale = await db.get(Sale, response.json()["id"])
+        sale.created_at = datetime(2026, 4, 11, tzinfo=UTC)
+        if not has_ounce:
+            sale.applied_ounce_usd = None
+        line = await db.scalar(select(SaleItem).where(SaleItem.sale_id == sale.id))
+        await db.commit()
+        return line.id
+
+
 async def test_monthly_sale_price_margin_and_expenses(
     client, test_session_factory, purchase_market_quote
 ):
@@ -115,6 +146,112 @@ async def test_monthly_sale_price_margin_and_expenses(
         )
         == 0
     )
+
+
+async def test_full_refund_in_same_month_cancels_sale_cost_before_rounding(
+    client, test_session_factory
+):
+    s = await shop(test_session_factory)
+    purchase = await buy(client, s, [("2.010", "2.51")])
+    items = await client.get("/api/v1/inventory/items", params={"purchase_id": purchase["id"]})
+    assert items.status_code == 200, items.text
+    line_id = await post_customer_item_sale(
+        client, test_session_factory, s["location"], items.json()[0]["id"], "200"
+    )
+    returned = await client.post(
+        "/api/v1/inventory/returns",
+        json={"sale_item_id": line_id, "location_id": s["location"], "refund_usd": "200"},
+    )
+    assert returned.status_code == 201, returned.text
+    async with test_session_factory() as db:
+        record = await db.get(ItemReturn, returned.json()["id"])
+        record.created_at = datetime(2026, 4, 12, tzinfo=UTC)
+        await db.commit()
+
+    response = await client.get(URL, params={"month": "2026-04", "location_id": s["location"]})
+    assert response.status_code == 200, response.text
+    report = response.json()
+    assert Decimal(report["gold_value_usd"]) == Decimal("152.27")
+    assert Decimal(report["making_cost_usd"]) == Decimal("5.05")
+    assert Decimal(report["restored_cost_usd"]) == Decimal("157.31")
+    assert Decimal(report["net_sales_usd"]) == 0
+    assert Decimal(report["net_cost_usd"]) == 0
+    assert Decimal(report["net_profit_usd"]) == 0
+
+
+@pytest.mark.parametrize(
+    "price_source",
+    ["sale_ounce", "saved_factor", "catalog_purity", "zero_saved_factor", "catalog_24k"],
+)
+async def test_monthly_margin_uses_internal_invoice_for_legacy_purchased_piece(
+    client, test_session_factory, price_source
+):
+    s = await shop(test_session_factory)
+    if price_source == "catalog_24k":
+        async with test_session_factory() as db:
+            purity = GoldPurity(name="24K fine", karat=24, purity=Decimal("99.9"))
+            db.add(purity)
+            await db.flush()
+            product = await db.get(Product, s["item"])
+            product.purity_id = purity.id
+            await db.commit()
+    purchase = await buy(client, s, [("5", "2")])
+    purchase_id = purchase["id"]
+    items = await client.get("/api/v1/inventory/items", params={"purchase_id": purchase_id})
+    assert items.status_code == 200, items.text
+    item_id = items.json()[0]["id"]
+    async with test_session_factory() as db:
+        # Represent a supplier purchase from before workspace ownership was assigned.
+        for model, predicate in (
+            (Purchase, Purchase.id == purchase_id),
+            (InventoryItem, InventoryItem.id == item_id),
+            (SupplierLedgerEntry, SupplierLedgerEntry.purchase_id == purchase_id),
+        ):
+            await db.execute(update(model).where(predicate).values(unit=None))
+        if price_source in {"catalog_purity", "zero_saved_factor", "catalog_24k"}:
+            await db.execute(
+                update(PurchaseItem)
+                .where(PurchaseItem.purchase_id == purchase_id)
+                .values(
+                    valuation_factor=0 if price_source == "zero_saved_factor" else None,
+                    gold_charge_24k=None,
+                )
+            )
+        await db.commit()
+    assigned = await client.post(
+        "/api/v1/operations/legacy/assign",
+        json={"kind": "purchase", "id": purchase_id, "unit": "factory", "note": "Factory history"},
+        headers=header("legacy"),
+    )
+    assert assigned.status_code == 201, assigned.text
+    supplied = await client.post(
+        "/api/v1/operations/internal-invoices",
+        json={
+            "location_id": s["location"],
+            "showroom_location_id": s["location"],
+            "gold_price_usd": "100",
+            "pieces": [{"inventory_item_id": item_id, "making_usd": "75"}],
+        },
+        headers=header("factory"),
+    )
+    assert supplied.status_code == 201, supplied.text
+    await post_customer_item_sale(
+        client,
+        test_session_factory,
+        s["location"],
+        item_id,
+        "600",
+        has_ounce=price_source == "sale_ounce",
+    )
+
+    report = await client.get(URL, params={"month": "2026-04", "location_id": s["location"]})
+    assert report.status_code == 200, report.text
+    result = report.json()
+    assert result["customer_sales_count"] == 1
+    gold_value = Decimal("502.50") if price_source == "catalog_24k" else Decimal("378.78")
+    assert Decimal(result["gold_value_usd"]) == gold_value
+    assert Decimal(result["making_cost_usd"]) == 75
+    assert Decimal(result["net_profit_usd"]) == 600 - gold_value - 75
 
 
 async def test_returns_and_resale_are_accounted_in_their_own_month(

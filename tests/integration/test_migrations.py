@@ -13,6 +13,7 @@ from psycopg import sql
 from sqlalchemy.engine import make_url
 
 from app.core.config import settings
+from tests.resources import postgres_url_for_database, psycopg_dsn
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
@@ -21,11 +22,10 @@ pytestmark = pytest.mark.asyncio(loop_scope="session")
 
 async def test_blank_database_upgrade_downgrade_and_replay():
     name = f"goldshop_migration_test_{uuid4().hex[:12]}"
-    url = make_url(settings.test_database_url).difference_update_query(("database",))
-    admin_url = url.set(drivername="postgresql", database="postgres").render_as_string(
-        hide_password=False
-    )
-    migration_url = url.set(database=name).render_as_string(hide_password=False)
+    url = make_url(settings.test_database_url)
+    admin_url = psycopg_dsn(url, "postgres")
+    migration_url = postgres_url_for_database(url, name).render_as_string(hide_password=False)
+    connection_url = psycopg_dsn(url, name)
     project = PROJECT_ROOT
     with psycopg.connect(admin_url, autocommit=True) as admin:
         admin.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
@@ -44,11 +44,7 @@ async def test_blank_database_upgrade_downgrade_and_replay():
                 return result
 
             await migrate("upgrade", "head")
-            with psycopg.connect(
-                url.set(drivername="postgresql", database=name).render_as_string(
-                    hide_password=False
-                )
-            ) as conn:
+            with psycopg.connect(connection_url) as conn:
                 tables = {
                     row[0]
                     for row in conn.execute(
@@ -66,11 +62,7 @@ async def test_blank_database_upgrade_downgrade_and_replay():
             await migrate("check")
             await migrate("downgrade", "base")
             await migrate("upgrade", "171b0970514c")
-            with psycopg.connect(
-                url.set(drivername="postgresql", database=name).render_as_string(
-                    hide_password=False
-                )
-            ) as conn:
+            with psycopg.connect(connection_url) as conn:
 
                 def row(query, values=None):
                     return conn.execute(query, values).fetchone()[0]
@@ -144,27 +136,20 @@ async def test_blank_database_upgrade_downgrade_and_replay():
                     ),
                     (sale_line, location_id, user_id),
                 )
-            legacy_url = url.set(drivername="postgresql", database=name).render_as_string(
-                hide_password=False
-            )
-            with psycopg.connect(legacy_url) as conn:
+            with psycopg.connect(connection_url) as conn:
                 conn.execute("UPDATE products SET inventory_type = 'legacy-unknown'")
             failure = await migrate("upgrade", "head", expected=1)
             assert "Map legacy products.inventory_type" in failure.stderr
-            with psycopg.connect(legacy_url) as conn:
+            with psycopg.connect(connection_url) as conn:
                 legacy_type = conn.execute("SELECT inventory_type FROM products").fetchone()[0]
                 assert legacy_type == "legacy-unknown"
                 conn.execute("UPDATE products SET inventory_type = 'bulk'")
             failure = await migrate("upgrade", "head", expected=1)
             assert "incompatible item/bulk purchase history" in failure.stderr
-            with psycopg.connect(legacy_url) as conn:
+            with psycopg.connect(connection_url) as conn:
                 conn.execute("UPDATE products SET inventory_type = 'item'")
             await migrate("upgrade", "head")
-            with psycopg.connect(
-                url.set(drivername="postgresql", database=name).render_as_string(
-                    hide_password=False
-                )
-            ) as conn:
+            with psycopg.connect(connection_url) as conn:
                 assert dict(conn.execute("SELECT kind, amount_usd FROM cash_entries")) == {
                     "sale": Decimal("75.00"),
                     "refund": Decimal("-25.00"),
@@ -177,14 +162,10 @@ async def test_blank_database_upgrade_downgrade_and_replay():
 
 async def test_service_migration_preserves_estimates_and_original_statuses():
     name = f"goldshop_migration_test_{uuid4().hex[:12]}"
-    url = make_url(settings.test_database_url).difference_update_query(("database",))
-    admin_url = url.set(drivername="postgresql", database="postgres").render_as_string(
-        hide_password=False
-    )
-    migration_url = url.set(database=name).render_as_string(hide_password=False)
-    connection_url = url.set(drivername="postgresql", database=name).render_as_string(
-        hide_password=False
-    )
+    url = make_url(settings.test_database_url)
+    admin_url = psycopg_dsn(url, "postgres")
+    migration_url = postgres_url_for_database(url, name).render_as_string(hide_password=False)
+    connection_url = psycopg_dsn(url, name)
 
     async def migrate(*args, expected=0):
         result = await asyncio.to_thread(
@@ -261,14 +242,10 @@ async def test_service_migration_preserves_estimates_and_original_statuses():
 
 async def test_factory_weight_cutover_preserves_existing_piece_gold_and_cost():
     name = f"goldshop_migration_test_{uuid4().hex[:12]}"
-    url = make_url(settings.test_database_url).difference_update_query(("database",))
-    admin_url = url.set(drivername="postgresql", database="postgres").render_as_string(
-        hide_password=False
-    )
-    migration_url = url.set(database=name).render_as_string(hide_password=False)
-    connection_url = url.set(drivername="postgresql", database=name).render_as_string(
-        hide_password=False
-    )
+    url = make_url(settings.test_database_url)
+    admin_url = psycopg_dsn(url, "postgres")
+    migration_url = postgres_url_for_database(url, name).render_as_string(hide_password=False)
+    connection_url = psycopg_dsn(url, name)
 
     async def migrate(*args, expected=0):
         result = await asyncio.to_thread(

@@ -3,7 +3,7 @@
 import re
 
 from redis.asyncio.connection import parse_url
-from sqlalchemy.engine import make_url
+from sqlalchemy.engine import URL, make_url
 from sqlalchemy.exc import ArgumentError
 
 
@@ -16,6 +16,18 @@ def postgres_database(url: str, setting: str) -> str:
     if parsed.get_backend_name() != "postgresql" or not isinstance(database, str) or not database:
         raise RuntimeError(f"{setting} must specify a PostgreSQL database name.")
     return database
+
+
+def postgres_url_for_database(url: URL, database: str) -> URL:
+    return url.difference_update_query(("database", "dbname")).set(database=database)
+
+
+def psycopg_dsn(url: URL, database: str) -> str:
+    url = postgres_url_for_database(url, database)
+    if url.drivername == "postgresql+asyncpg" and "ssl" in url.query:
+        sslmode = url.query.get("sslmode", url.query["ssl"])
+        url = url.difference_update_query(("ssl",)).update_query_dict({"sslmode": sslmode})
+    return url.set(drivername="postgresql").render_as_string(hide_password=False)
 
 
 def isolated_test_resources(

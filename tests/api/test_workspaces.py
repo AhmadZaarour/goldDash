@@ -7,7 +7,8 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import select
 
-from app.models import Category, GoldPurity, Location, Product, Supplier
+from app.models import Category, GoldPurity, InventoryBalance, Location, Product, Supplier
+from app.models.operations import InternalPayment, OperationDocument
 from app.services import operations_service
 from tests.api.test_backend_access import headers_for
 
@@ -246,6 +247,85 @@ async def test_reversal_rejects_carrying_value_without_gold(
     final = (await overview(client, s, "factory"))["bulk"][0]
     assert Decimal(final["total_weight"]) == 11
     assert Decimal(final["cost_usd"]) == 1050
+
+
+@pytest.mark.parametrize("operation", ["gold_transfer", "internal_payment"])
+@pytest.mark.parametrize("revalued", [True, False])
+async def test_reverse_initially_unpriced_gold(client, test_session_factory, operation, revalued):
+    s = await shop(test_session_factory)
+    location_id, purity_id = s["location"], s["purity"]
+    async with test_session_factory() as db:
+        db.add(
+            InventoryBalance(
+                unit="factory",
+                location_id=location_id,
+                purity_id=purity_id,
+                placement="factory",
+                total_weight=20,
+                cost_usd=None,
+            )
+        )
+        await db.commit()
+    if operation == "internal_payment":
+        original = await client.post(
+            "/api/v1/operations/internal-payments",
+            json={
+                "factory_location_id": location_id,
+                "showroom_location_id": location_id,
+                "direction": "factory_to_showroom",
+                "purity_id": purity_id,
+                "gold_grams": "10",
+                "note": "Physical gold credit",
+            },
+            headers=header("factory"),
+        )
+        history_kind = "internal-payments"
+    else:
+        original = await client.post(
+            "/api/v1/operations/gold-transfers",
+            json={
+                "location_id": location_id,
+                "to_location_id": location_id,
+                "to_unit": "showroom",
+                "purity_id": purity_id,
+                "weight": "10",
+                "note": "Transfer historical gold",
+            },
+            headers=header("factory"),
+        )
+        history_kind = "history"
+    assert original.status_code == 201, original.text
+    if revalued:
+        for unit, value in (("factory", "1000"), ("showroom", "1100")):
+            valuation = await client.post(
+                "/api/v1/operations/stock-value",
+                json={
+                    "location_id": location_id,
+                    "purity_id": purity_id,
+                    "value_usd": value,
+                    "note": "Record reviewed carrying value",
+                },
+                headers=header(unit),
+            )
+            assert valuation.status_code == 201, valuation.text
+
+    reversal = await reverse(client, "showroom", f"{history_kind}/{original.json()['id']}")
+    assert reversal.status_code == 201, reversal.text
+    factory = (await overview(client, s, "factory"))["bulk"][0]
+    showroom = (await overview(client, s, "showroom"))["bulk"][0]
+    assert Decimal(factory["total_weight"]) == 20
+    assert Decimal(showroom["total_weight"]) == 0
+    assert factory["cost_usd"] == ("2100.0000" if revalued else None)
+    assert showroom["cost_usd"] == ("0.0000" if revalued else None)
+
+    reversal_id = reversal.json()["id"]
+    async with test_session_factory() as db:
+        if operation == "internal_payment":
+            payment = await db.get(InternalPayment, reversal_id)
+            assert payment.stock_value_usd == (Decimal("1100") if revalued else None)
+        else:
+            document = await db.get(OperationDocument, reversal_id)
+            assert document.details["value_usd"] == ("1100.0000" if revalued else None)
 
 
 async def test_production_internal_sale_customer_sale_and_payment(
@@ -623,8 +703,6 @@ async def test_legacy_assignment_keeps_history_separate_and_is_audited(
     client, test_session_factory
 ):
     from sqlalchemy import update
-
-    from app.models import InventoryBalance
 
     s = await shop(test_session_factory)
     async with test_session_factory() as db:

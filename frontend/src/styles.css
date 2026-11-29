@@ -180,6 +180,15 @@ p {
 .sidebar-bottom button {
   margin-inline-start: auto;
 }
+@media (width > 760px) {
+  .sidebar .brand,
+  .sidebar-bottom {
+    flex-shrink: 0;
+  }
+  .sidebar nav {
+    overflow-y: auto;
+  }
+}
 .avatar {
   background: #ece8de;
   color: #8a713f;

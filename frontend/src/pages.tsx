@@ -34,7 +34,17 @@ import {
   useLocationValues,
   type DefaultLocation,
 } from "./location-settings";
-import { all, get, request, raw, list, Operation, type Row } from "./api";
+import {
+  all,
+  get,
+  request,
+  raw,
+  list,
+  ApiError,
+  SessionRefreshError,
+  Operation,
+  type Row,
+} from "./api";
 import { useLanguage } from "./i18n";
 import { useCan, useUser, useWorkspace } from "./session";
 import {
@@ -126,24 +136,26 @@ export function PageHead({
 export function Photo({ url }: { url: unknown }) {
   const [source, setSource] = useState("");
   useEffect(() => {
-    let live = true;
+    const controller = new AbortController();
     let object = "";
     const value = String(url || "");
+    setSource("");
     if (!value) return;
     const parsed = new URL(value, location.origin);
     if (parsed.pathname.startsWith("/api/v1/media/items/")) {
-      raw(parsed.pathname.replace("/api/v1", ""))
+      raw(parsed.pathname.replace("/api/v1", ""), { signal: controller.signal })
         .then((r) => r.blob())
         .then((blob) => {
+          if (controller.signal.aborted) return;
           object = URL.createObjectURL(blob);
-          if (live) setSource(object);
+          setSource(object);
         })
         .catch(() => {});
     } else if (parsed.protocol === "https:" || parsed.protocol === "http:") {
       setSource(value);
     }
     return () => {
-      live = false;
+      controller.abort();
       if (object) URL.revokeObjectURL(object);
     };
   }, [url]);
@@ -182,6 +194,7 @@ export function Dashboard() {
     queryFn: () => get<Row>("/cash/summary?location_id=" + loc),
     enabled: can.cashier && !!loc,
   });
+  const cashNet = cash.isSuccess ? cash.data.net_usd : undefined;
   return (
     <>
       <PageHead title="Overview" description="A clear view of your shop" />
@@ -221,7 +234,9 @@ export function Dashboard() {
             change={setLoc}
           />
           {can.cashier && loc && (
-            <strong dir="ltr">${money(cash.data?.net_usd)}</strong>
+            <strong dir="ltr">
+              {cashNet == null ? "—" : `$${money(cashNet)}`}
+            </strong>
           )}
         </div>
       </div>
@@ -895,13 +910,7 @@ function PurchasePhoto({
 
 type TradeKind = "itemPurchase" | "customerBulkPurchase" | "customerSale";
 
-function TradeForm({
-  kind,
-  done,
-}: {
-  kind: TradeKind;
-  done: () => void;
-}) {
+function TradeForm({ kind, done }: { kind: TradeKind; done: () => void }) {
   const { t } = useLanguage();
   const purchase = kind.endsWith("Purchase");
   const workspace = useWorkspace();
@@ -916,6 +925,8 @@ function TradeForm({
   const [error, setError] = useState<unknown>();
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [retrySale, setRetrySale] = useState<(() => Promise<Row>) | null>(null);
+  const tradeLocked = busy || retrySale !== null;
   const op = useRef(new Operation());
   const quote = useGoldQuote();
   const pricedQuote = customerBulk
@@ -1068,10 +1079,36 @@ function TradeForm({
       }
     }
   }
-  async function submit(e: FormEvent) {
-    e.preventDefault();
+  async function sendTrade(send: () => Promise<Row>) {
     setBusy(true);
     setError(undefined);
+    try {
+      await send();
+    } catch (e) {
+      setError(e);
+      if (kind === "customerSale") {
+        const uncertain =
+          e instanceof SessionRefreshError
+            ? retrySale !== null
+            : !(e instanceof ApiError) || e.status === 408 || e.status >= 500;
+        setRetrySale(() => (uncertain ? send : null));
+      }
+      return;
+    } finally {
+      setBusy(false);
+    }
+    done();
+  }
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    if (
+      tradeLocked ||
+      uploading ||
+      barcodeLookup ||
+      !freshQuote ||
+      !pricing.data
+    )
+      return;
     try {
       const payload = toPayload(headerFields, head);
       const converted = lines.map((v) => {
@@ -1099,12 +1136,9 @@ function TradeForm({
         : purchase
           ? "/purchases/item"
           : "/sales/item";
-      await op.current.send(path, payload, "POST", true);
-      done();
+      void sendTrade(() => op.current.send(path, payload, "POST", true));
     } catch (e) {
       setError(e);
-    } finally {
-      setBusy(false);
     }
   }
   let total = "0.00";
@@ -1117,21 +1151,23 @@ function TradeForm({
   }
   return (
     <form onSubmit={submit}>
-      <Fields
-        fields={headerFields}
-        values={head}
-        set={(v) => {
-          if (v.location_id !== head.location_id && kind === "customerSale") {
-            lookupRequest.current?.abort();
-            lookupRequest.current = null;
-            setBarcodeLookup(false);
-            setBarcodeMessage("");
-            setScan("");
-            setLines([{}]);
-          }
-          setHead(v);
-        }}
-      />
+      <fieldset disabled={tradeLocked}>
+        <Fields
+          fields={headerFields}
+          values={head}
+          set={(v) => {
+            if (v.location_id !== head.location_id && kind === "customerSale") {
+              lookupRequest.current?.abort();
+              lookupRequest.current = null;
+              setBarcodeLookup(false);
+              setBarcodeMessage("");
+              setScan("");
+              setLines([{}]);
+            }
+            setHead(v);
+          }}
+        />
+      </fieldset>
       {
         <>
           <p>
@@ -1144,7 +1180,7 @@ function TradeForm({
               {t(
                 !quote.isError && quote.data.quote_mode === "manual"
                   ? "Manual gold quote"
-                  : freshQuote
+                  : !quote.isError && isFreshQuote(quote.data)
                     ? "Latest quote"
                     : "Stale quote",
               )}{" "}
@@ -1209,7 +1245,7 @@ function TradeForm({
             placeholder={t("Scan or enter barcode")}
             value={scan}
             maxLength={50}
-            disabled={busy || barcodeLookup}
+            disabled={tradeLocked || barcodeLookup}
             onChange={(e) => setScan(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter") {
@@ -1222,12 +1258,12 @@ function TradeForm({
             type="button"
             className="secondary"
             onClick={() => void addBarcode()}
-            disabled={busy || barcodeLookup}
+            disabled={tradeLocked || barcodeLookup}
           >
             {t(barcodeLookup ? "Loading…" : "Add")}
           </button>
           <BarcodeScanButton
-            disabled={busy || barcodeLookup || !head.location_id}
+            disabled={tradeLocked || barcodeLookup || !head.location_id}
             onScan={(barcode) => {
               setScan(barcode);
               void addBarcode(barcode);
@@ -1240,12 +1276,13 @@ function TradeForm({
           {barcodeMessage}
         </p>
       )}
-      <fieldset disabled={busy || uploading || barcodeLookup}>
+      <fieldset disabled={tradeLocked || uploading || barcodeLookup}>
         {lines.map((v, i) => (
           <section className="line-item" key={i}>
             <div className="section-title">
               <h3>
-                {t(customerBulk ? "Details" : "Items")} {customerBulk ? "" : i + 1}
+                {t(customerBulk ? "Details" : "Items")}{" "}
+                {customerBulk ? "" : i + 1}
               </h3>
               {!customerBulk && lines.length > 1 && (
                 <button
@@ -1318,16 +1355,43 @@ function TradeForm({
       )}
       <ErrorBox error={error} />
       <footer>
-        <span className="muted small">
-          {t("Keep this window open and retry after a connection failure.")}
-        </span>
-        <button
-          disabled={
-            busy || uploading || barcodeLookup || !freshQuote || !pricing.data
-          }
-        >
-          {t(busy ? "Working…" : "Confirm")}
-        </button>
+        {retrySale ? (
+          <>
+            <span className="muted small" role="status">
+              {t(
+                "The sale may have been recorded. Keep this window open and retry to check.",
+              )}
+            </span>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void sendTrade(retrySale)}
+            >
+              {t(busy ? "Working…" : "Retry sale")}
+            </button>
+          </>
+        ) : (
+          <>
+            {purchase && (
+              <span className="muted small">
+                {t(
+                  "Keep this window open and retry after a connection failure.",
+                )}
+              </span>
+            )}
+            <button
+              disabled={
+                busy ||
+                uploading ||
+                barcodeLookup ||
+                !freshQuote ||
+                !pricing.data
+              }
+            >
+              {t(busy ? "Working…" : "Confirm")}
+            </button>
+          </>
+        )}
       </footer>
     </form>
   );
@@ -1518,11 +1582,13 @@ export function Trades({ purchase = false }: { purchase?: boolean }) {
   const workspace = useWorkspace();
   const { t } = useLanguage();
   const can = useCan();
-  const [action, setAction] = useState<TradeKind>();
+  const [action, setAction] = useState<{ kind: TradeKind }>();
   const [selected, setSelected] = useState<Row>();
   const [correction, setCorrection] = useState<{ row: Row; void: boolean }>();
   const [loc, setLoc] = useState("");
-  const done = useDone(() => setAction(undefined));
+  const done = useDone(() =>
+    setAction((current) => (current === action ? undefined : current)),
+  );
   const correct = useDone(() => setCorrection(undefined));
   return (
     <>
@@ -1531,7 +1597,9 @@ export function Trades({ purchase = false }: { purchase?: boolean }) {
         action={
           <div className="actions">
             {purchase && can.cashier && (
-              <button onClick={() => setAction("customerBulkPurchase")}>
+              <button
+                onClick={() => setAction({ kind: "customerBulkPurchase" })}
+              >
                 {t("Customer bulk purchase")}
               </button>
             )}
@@ -1540,7 +1608,9 @@ export function Trades({ purchase = false }: { purchase?: boolean }) {
               : can.cashier) && (
               <button
                 onClick={() =>
-                  setAction(purchase ? "itemPurchase" : "customerSale")
+                  setAction({
+                    kind: purchase ? "itemPurchase" : "customerSale",
+                  })
                 }
               >
                 <Plus size={17} />
@@ -1644,15 +1714,15 @@ export function Trades({ purchase = false }: { purchase?: boolean }) {
       {action && (
         <Modal
           title={
-            action === "customerBulkPurchase"
+            action.kind === "customerBulkPurchase"
               ? "Customer bulk purchase"
-              : action === "itemPurchase"
+              : action.kind === "itemPurchase"
                 ? "Item purchase"
                 : "Customer sale"
           }
           close={() => setAction(undefined)}
         >
-          <TradeForm kind={action} done={done} />
+          <TradeForm kind={action.kind} done={done} />
         </Modal>
       )}
       {selected && (
@@ -2073,12 +2143,17 @@ export function Cash() {
               ["Internal payments", "internal_payments_usd"],
               ["Production costs", "production_costs_usd"],
               ["Net movement", "net_usd"],
-            ].map(([label, key]) => (
-              <div className="stat compact" key={key}>
-                <span>{t(label)}</span>
-                <strong dir="ltr">${money(summary.data?.[key])}</strong>
-              </div>
-            ))}
+            ].map(([label, key]) => {
+              const amount = summary.isSuccess ? summary.data[key] : undefined;
+              return (
+                <div className="stat compact" key={key}>
+                  <span>{t(label)}</span>
+                  <strong dir="ltr">
+                    {amount == null ? "—" : `$${money(amount)}`}
+                  </strong>
+                </div>
+              );
+            })}
           </div>
           <div className="section-title">
             <div className="tabs">

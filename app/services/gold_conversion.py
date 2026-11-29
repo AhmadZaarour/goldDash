@@ -9,10 +9,13 @@ from app.models.goldPurities import GoldPurity
 
 GRAM = Decimal("0.001")
 GRAMS_PER_OUNCE = Decimal("31.1")
+REFERENCE_PURITY_PERCENT = Decimal("99.5")
 
 
 def purchase_factor(purity: GoldPurity) -> Decimal:
-    return Decimal(1) if purity.karat == 24 else Decimal(str(purity.purity)) / Decimal("99.5")
+    if purity.karat == 24:
+        return Decimal(1)
+    return Decimal(str(purity.purity)) / REFERENCE_PURITY_PERCENT
 
 
 def grams24(weight: Decimal, factor: Decimal) -> Decimal:

@@ -362,12 +362,12 @@ expense-only months can show a loss.
 
 Customer profit uses the **gold price recorded on each sale**, as agreed:
 
-- For a supplier purchase, gold value = purchase `gold_charge_in_grams` × the
-  sale's `gold_price_per_gram`. Add physical purchase weight × its USD/g making
-  rate to get the cost of the sold piece.
-- For a factory-supplied piece, gold value = its recorded 24K-equivalent gold
-  charge × the sale's 24K rate. Add its allocated USD making cost to get the cost
-  of the sold piece.
+- For a piece acquired directly from a supplier, gold value = purchase
+  `gold_charge_in_grams` × the sale's `gold_price_per_gram`. Add physical
+  purchase weight × its USD/g making rate to get the cost of the sold piece.
+- For a factory-supplied piece, use its internal invoice's 24K-equivalent gold
+  charge × the sale's 24K rate. Add the invoice's allocated USD making cost.
+  These terms also apply when Factory originally purchased the piece from a supplier.
 - Net sales = final collected `sell_price` amounts − customer refunds.
   Discounts are already included in the collected amounts.
 - Returns restore the original sale's gold valuation plus making cost in the
@@ -375,7 +375,8 @@ Customer profit uses the **gold price recorded on each sale**, as agreed:
   A return is attributed to the original sale location for profit reporting,
   even when the physical piece/refund is received at another location.
 - Estimated net profit = net sales − sold costs + restored costs − shop expenses.
-  Amounts are aggregated with Decimal/Numeric and rounded to cents, half up.
+  Net costs use the unrounded sold and restored totals. Displayed amounts are
+  rounded to cents, half up.
 
 This is a customer-sale margin at sale-time gold valuation, after shop expenses,
 not historical-cost accounting profit for the whole shop. Supplier purchases

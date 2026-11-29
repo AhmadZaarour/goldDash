@@ -33,16 +33,28 @@ export class ApiError extends Error {
     super(message);
   }
 }
+export class SessionRefreshError extends Error {
+  constructor() {
+    super("Could not refresh your session. Try again.");
+  }
+}
 const base = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
 let access = "";
 let refreshFlight: Promise<boolean> | null = null;
+let sessionVersion = 0;
 let expired = () => {};
 export function onExpired(fn: () => void) {
   expired = fn;
 }
 export function clearSession() {
+  sessionVersion++;
+  refreshFlight = null;
   access = "";
   sessionStorage.removeItem("gold-refresh");
+}
+function expireSession() {
+  clearSession();
+  expired();
 }
 function save(tokens: { access_token: string; refresh_token: string }) {
   access = tokens.access_token;
@@ -50,28 +62,42 @@ function save(tokens: { access_token: string; refresh_token: string }) {
 }
 export async function renew(): Promise<boolean> {
   if (refreshFlight) return refreshFlight;
-  refreshFlight = (async () => {
-    const token = sessionStorage.getItem("gold-refresh");
-    if (!token) return false;
+  const token = sessionStorage.getItem("gold-refresh");
+  if (!token) return false;
+  const version = sessionVersion;
+  const flight = (async () => {
     try {
       const r = await fetch(base + "/api/v1/auth/refresh", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ refresh_token: token }),
       });
-      if (!r.ok) {
-        clearSession();
+      if (version !== sessionVersion) return false;
+      if (r.status === 401) {
+        expireSession();
         return false;
       }
-      save(await r.json());
+      if (!r.ok) throw new Error();
+      const tokens = await r.json();
+      if (
+        !tokens?.access_token ||
+        !tokens?.refresh_token ||
+        typeof tokens.access_token !== "string" ||
+        typeof tokens.refresh_token !== "string"
+      )
+        throw new Error();
+      if (version !== sessionVersion) return false;
+      save(tokens);
       return true;
     } catch {
-      return false;
+      if (version !== sessionVersion) return false;
+      throw new SessionRefreshError();
     }
   })().finally(() => {
-    refreshFlight = null;
+    if (refreshFlight === flight) refreshFlight = null;
   });
-  return refreshFlight;
+  refreshFlight = flight;
+  return flight;
 }
 export async function login(identifier: string, password: string) {
   const r = await fetch(base + "/api/v1/auth/login", {
@@ -87,7 +113,9 @@ export async function login(identifier: string, password: string) {
   if (r.status === 429)
     throw new Error("Too many sign-in attempts. Try again later.");
   if (!r.ok) throw new Error("Unable to sign in right now. Try again.");
-  save(await r.json());
+  const tokens = await r.json();
+  clearSession();
+  save(tokens);
   return request<User>("/auth/me");
 }
 export async function logout() {
@@ -107,20 +135,25 @@ export async function raw(
   init: RequestInit = {},
   retry = true,
 ): Promise<Response> {
+  const version = sessionVersion;
+  const sentAccess = access;
   const headers = new Headers(init.headers);
-  if (access) headers.set("Authorization", `Bearer ${access}`);
+  if (sentAccess) headers.set("Authorization", `Bearer ${sentAccess}`);
   if (!headers.has("X-Business-Unit"))
     headers.set("X-Business-Unit", workspace);
   if (typeof init.body === "string")
     headers.set("Content-Type", "application/json");
   const r = await fetch(base + "/api/v1" + path, { ...init, headers });
-  if (r.status === 401 && retry && (await renew()))
-    return raw(path, { ...init, headers }, false);
+  if (r.status === 401 && version === sessionVersion) {
+    if (
+      retry &&
+      (sentAccess !== access || (await renew())) &&
+      version === sessionVersion
+    )
+      return raw(path, { ...init, headers }, false);
+    if (version === sessionVersion) expireSession();
+  }
   if (!r.ok) {
-    if (r.status === 401) {
-      clearSession();
-      expired();
-    }
     let detail: unknown;
     try {
       detail = (await r.json()).detail;

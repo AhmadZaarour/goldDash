@@ -374,3 +374,101 @@ test("showroom registers received weight as individual pieces with photo input",
     }),
   ).toHaveCount(0);
 });
+
+test("closed showroom receipt drafts and late responses stay with their form", async ({
+  page,
+}) => {
+  await api(page);
+  let pending = [
+    { id: 1, invoice_id: 17, purity_id: 1, remaining_weight: "10" },
+    { id: 2, invoice_id: 18, purity_id: 1, remaining_weight: "10" },
+  ];
+  await page.route("**/api/v1/operations/pending-receipts", (route) =>
+    route.fulfill({ json: pending }),
+  );
+  const photoUrl = "/api/v1/operations/weight-internal-invoices/17/photos";
+  const receiptUrl = "/api/v1/operations/weight-internal-invoices/17/receive";
+  let uploads = 0;
+  let releaseUpload = () => {};
+  const uploadGate = new Promise<void>((resolve) => (releaseUpload = resolve));
+  await page.route(`**${photoUrl}`, async (route) => {
+    if (++uploads === 2) await uploadGate;
+    await route.fulfill({ status: 201, json: { token: "a".repeat(32) } });
+  });
+  let releaseReceipt = () => {};
+  const receiptGate = new Promise<void>(
+    (resolve) => (releaseReceipt = resolve),
+  );
+  await page.route(`**${receiptUrl}`, async (route) => {
+    await receiptGate;
+    pending = pending.filter((entry) => entry.invoice_id !== 17);
+    await route.fulfill({ status: 201, json: { id: 17 } });
+  });
+
+  await login(page);
+  await navigate(page, "Inventory");
+  const receiptButton = (invoice: number) =>
+    page
+      .locator(".line-item")
+      .filter({ hasText: `Invoice: ${invoice}` })
+      .getByRole("button", { name: "Register received pieces", exact: true });
+  const dialog = page.getByRole("dialog", { name: "Register received pieces" });
+  const product = dialog.getByLabel("Product", { exact: true });
+  const weight = dialog.getByLabel("Weight (g)", { exact: true });
+  const close = dialog.getByRole("button", { name: "Close", exact: true });
+  const photo = dialog.getByText("Photo attached", { exact: true });
+  const choosePhoto = () =>
+    dialog.locator('input[type="file"]').setInputFiles({
+      name: "received-piece.png",
+      mimeType: "image/png",
+      buffer: Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGM8sTSCgYGBiYGBgYGBAQAV1gHJGLdvLgAAAABJRU5ErkJggg==",
+        "base64",
+      ),
+    });
+
+  await receiptButton(17).click();
+  await product.selectOption("1");
+  await weight.fill("4");
+  await choosePhoto();
+  await expect(photo).toBeVisible();
+  await close.click();
+  await receiptButton(18).click();
+  await expect(product).toHaveValue("");
+  await expect(weight).toHaveValue("");
+  await expect(photo).toHaveCount(0);
+  await close.click();
+
+  await receiptButton(17).click();
+  const uploading = page.waitForRequest((req) => req.url().endsWith(photoUrl));
+  await choosePhoto();
+  await uploading;
+  const uploadStopped = page.waitForEvent("requestfailed", (req) =>
+    req.url().endsWith(photoUrl),
+  );
+  await close.click();
+  await receiptButton(17).click();
+  await uploadStopped;
+  releaseUpload();
+  await expect(photo).toHaveCount(0);
+  await product.selectOption("1");
+  await weight.fill("4");
+  const receiving = page.waitForRequest((req) =>
+    req.url().endsWith(receiptUrl),
+  );
+  await dialog
+    .getByRole("button", { name: "Register received pieces", exact: true })
+    .click();
+  await receiving;
+  await close.click();
+  await receiptButton(18).click();
+  await weight.fill("6");
+  const refreshed = page.waitForResponse((response) =>
+    response.url().endsWith("/api/v1/operations/pending-receipts"),
+  );
+  releaseReceipt();
+  await refreshed;
+  await expect(page.getByText("Invoice: 17", { exact: false })).toHaveCount(0);
+  await expect(dialog).toBeVisible();
+  await expect(weight).toHaveValue("6");
+});

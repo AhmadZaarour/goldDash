@@ -1,6 +1,8 @@
 import pytest
+from psycopg.conninfo import conninfo_to_dict
+from sqlalchemy.engine import make_url
 
-from tests.resources import isolated_test_resources
+from tests.resources import isolated_test_resources, postgres_url_for_database, psycopg_dsn
 
 DATABASE = "postgresql+asyncpg://sandbox.invalid/shop"
 TEST_DATABASE = "postgresql+asyncpg://sandbox.invalid/shop_test"
@@ -37,3 +39,33 @@ def test_requires_an_explicit_different_redis_database_number():
 def test_requires_explicit_test_resources():
     with pytest.raises(RuntimeError, match="TEST_DATABASE_URL and TEST_REDIS_URL"):
         isolated_test_resources(DATABASE, TEST_DATABASE, REDIS, None)
+
+
+@pytest.mark.parametrize("backend, tls", [("asyncpg", "ssl"), ("psycopg", "sslmode")])
+def test_psycopg_dsn_preserves_tls_and_connection_options(backend, tls):
+    original = make_url(
+        f"postgresql+{backend}://review:fixture%40pw@sandbox.invalid/shop_test"
+        f"?{tls}=require&target_session_attrs=read-write"
+    )
+
+    options = conninfo_to_dict(psycopg_dsn(original, "postgres"))
+
+    assert options == {
+        "user": "review",
+        "password": "fixture@pw",
+        "dbname": "postgres",
+        "host": "sandbox.invalid",
+        "sslmode": "require",
+        "target_session_attrs": "read-write",
+    }
+    assert original.query[tls] == "require"
+
+
+@pytest.mark.parametrize("query_key", ["database", "dbname"])
+def test_postgres_url_uses_the_new_scratch_database(query_key):
+    original = make_url(TEST_DATABASE).update_query_dict({query_key: "preferred_test"})
+
+    scratch = postgres_url_for_database(original, "scratch_test")
+
+    assert scratch.database == "scratch_test"
+    assert query_key not in scratch.query

@@ -1,5 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Operation, request, renew, clearSession, login } from "./api";
+import {
+  Operation,
+  request,
+  renew,
+  clearSession,
+  login,
+  onExpired,
+  SessionRefreshError,
+} from "./api";
 const json = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data), {
     status,
@@ -7,6 +15,7 @@ const json = (data: unknown, status = 200) =>
   });
 afterEach(() => {
   clearSession();
+  onExpired(() => {});
   vi.unstubAllGlobals();
 });
 describe("sign-in errors", () => {
@@ -78,11 +87,69 @@ describe("API operations", () => {
   });
   it("clears rejected refresh credentials", async () => {
     sessionStorage.setItem("gold-refresh", "expired");
+    const expired = vi.fn();
+    onExpired(expired);
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue(json({ detail: "invalid" }, 401)),
     );
     expect(await renew()).toBe(false);
+    expect(sessionStorage.getItem("gold-refresh")).toBeNull();
+    expect(expired).toHaveBeenCalledOnce();
+  });
+  it.each([503, "network", "malformed"])(
+    "preserves the session on refresh failure %s and retries with the same token",
+    async (failure) => {
+      sessionStorage.setItem("gold-refresh", "saved-token");
+      const expired = vi.fn();
+      onExpired(expired);
+      let refreshes = 0;
+      const fetcher = vi.fn(async (url: string, init: RequestInit) => {
+        if (url.endsWith("/auth/refresh")) {
+          refreshes++;
+          expect(JSON.parse(String(init.body))).toEqual({
+            refresh_token: "saved-token",
+          });
+          if (refreshes === 1) {
+            if (failure === "network") throw new TypeError("offline");
+            if (failure === "malformed") return json({});
+            return json({}, failure as number);
+          }
+          return json({
+            access_token: "new-access",
+            refresh_token: "new-refresh",
+          });
+        }
+        return (init.headers as Headers).get("Authorization") ===
+          "Bearer new-access"
+          ? json({ id: 1 })
+          : json({}, 401);
+      });
+      vi.stubGlobal("fetch", fetcher);
+
+      await expect(request("/products")).rejects.toBeInstanceOf(
+        SessionRefreshError,
+      );
+      expect(sessionStorage.getItem("gold-refresh")).toBe("saved-token");
+      expect(expired).not.toHaveBeenCalled();
+      await expect(request("/products")).resolves.toEqual({ id: 1 });
+      expect(sessionStorage.getItem("gold-refresh")).toBe("new-refresh");
+      expect(refreshes).toBe(2);
+    },
+  );
+  it("does not restore credentials after sign-out while refresh is pending", async () => {
+    sessionStorage.setItem("gold-refresh", "old-token");
+    let respond!: (value: Response) => void;
+    const response = new Promise<Response>((resolve) => {
+      respond = resolve;
+    });
+    vi.stubGlobal("fetch", vi.fn().mockReturnValue(response));
+    const restoration = renew();
+    clearSession();
+    respond(
+      json({ access_token: "late-access", refresh_token: "late-refresh" }),
+    );
+    await expect(restoration).resolves.toBe(false);
     expect(sessionStorage.getItem("gold-refresh")).toBeNull();
   });
   it("does not change a photo upload content type", async () => {

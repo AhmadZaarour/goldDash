@@ -7,7 +7,7 @@ from sqlalchemy import and_, case, func, select, true, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.models import Location
+from app.models import GoldPurity, Location, Product
 from app.models.cashLedger import CashEntry
 from app.models.factory import FactoryWeightLine
 from app.models.inventoryItem import InventoryItem
@@ -20,7 +20,7 @@ from app.models.saleItem import SaleItem
 from app.models.sales import Sale
 from app.models.saleStock import SaleStock
 from app.models.supplierLedger import SupplierLedgerEntry
-from app.services.gold_conversion import GRAMS_PER_OUNCE
+from app.services.gold_conversion import GRAMS_PER_OUNCE, REFERENCE_PURITY_PERCENT
 
 
 async def monthly_profit_service(
@@ -40,18 +40,27 @@ async def monthly_profit_service(
 
     # Internal supply records 24K-equivalent grams and an allocated USD making total.
     # Older sales without an ounce snapshot still have their sale-time purity rate.
+    catalog_factor = case(
+        (GoldPurity.karat == 24, 1), else_=GoldPurity.purity / REFERENCE_PURITY_PERCENT
+    )
+    purity_factor = func.coalesce(
+        func.nullif(ProductionPiece.valuation_factor, 0),
+        func.nullif(PurchaseItem.valuation_factor, 0),
+        func.nullif(catalog_factor, 0),
+    )
     sale_price_24k = func.coalesce(
         Sale.applied_ounce_usd / GRAMS_PER_OUNCE,
-        SaleItem.gold_price_per_gram / func.nullif(ProductionPiece.valuation_factor, 0),
+        SaleItem.gold_price_per_gram / purity_factor,
     )
+    supplier_acquisition = and_(PurchaseItem.id.is_not(None), InternalInvoiceLine.id.is_(None))
     purchase_gold = PurchaseItem.gold_charge_in_grams * SaleItem.gold_price_per_gram
     supplied_gold_24k = func.coalesce(InternalInvoiceLine.gold_24k, ProductionPiece.gold_charge_24k)
     gold = case(
-        (PurchaseItem.id.is_not(None), purchase_gold),
+        (supplier_acquisition, purchase_gold),
         else_=supplied_gold_24k * sale_price_24k,
     )
     making = case(
-        (PurchaseItem.id.is_not(None), PurchaseItem.weight * PurchaseItem.making_charge),
+        (supplier_acquisition, PurchaseItem.weight * PurchaseItem.making_charge),
         else_=func.coalesce(InternalInvoiceLine.making_usd, ProductionPiece.making_charge),
     )
     customer_items = (
@@ -68,6 +77,11 @@ async def monthly_profit_service(
         .join(InventoryItem, InventoryItem.id == SaleItem.inventory_item_id)
         .outerjoin(PurchaseItem, PurchaseItem.id == InventoryItem.purchase_item_id)
         .outerjoin(ProductionPiece, ProductionPiece.id == InventoryItem.production_piece_id)
+        .outerjoin(
+            Product,
+            Product.id == func.coalesce(PurchaseItem.product_id, ProductionPiece.product_id),
+        )
+        .outerjoin(GoldPurity, GoldPurity.id == Product.purity_id)
         .outerjoin(
             InternalInvoiceLine,
             and_(
@@ -194,7 +208,7 @@ async def monthly_profit_service(
 
     revenue, refunded = money(row["sales"]), money(row["refunds"])
     gold_value, making, restored = map(money, (row["gold"], row["making"], row["restored"]))
-    cost = gold_value + making - restored
+    cost = money(row["gold"] + row["making"] - row["restored"])
     service_income = money(row["services"])
     gross = revenue - refunded - cost + service_income
     expense = money(row["expenses"])

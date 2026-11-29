@@ -18,7 +18,7 @@ from sqlalchemy.engine import make_url
 
 from app.core.config import settings
 from app.core.security import hash_password
-from tests.resources import isolated_test_resources
+from tests.resources import isolated_test_resources, postgres_url_for_database, psycopg_dsn
 
 ROOT = Path(__file__).resolve().parents[2]
 NPM = shutil.which("npm")
@@ -34,7 +34,8 @@ def free_port():
 
 
 def wait_port(port, process):
-    for _ in range(100):
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
         if process.poll() is not None:
             raise RuntimeError("Test server stopped; inspect the smoke-test log")
         try:
@@ -48,19 +49,19 @@ def wait_port(port, process):
 database_url, redis_url, _ = isolated_test_resources(
     settings.database_url, settings.test_database_url, settings.redis_url, settings.test_redis_url
 )
-url = make_url(database_url).difference_update_query(("database",))
+url = make_url(database_url)
 name = f"goldshop_ui_test_{uuid4().hex[:12]}"
-admin_url = url.set(drivername="postgresql", database="postgres").render_as_string(
-    hide_password=False
-)
-with psycopg.connect(admin_url, autocommit=True) as admin, tempfile.TemporaryDirectory() as tmp:
+with (
+    psycopg.connect(psycopg_dsn(url, "postgres"), autocommit=True) as admin,
+    tempfile.TemporaryDirectory() as tmp,
+):
     admin.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
     backend = frontend = None
     try:
         password = secrets.token_urlsafe(24)
         env = dict(
             os.environ,
-            DATABASE_URL=url.set(database=name).render_as_string(hide_password=False),
+            DATABASE_URL=postgres_url_for_database(url, name).render_as_string(hide_password=False),
             REDIS_URL=redis_url,
             APP_ENVIRONMENT="test",
             ENABLE_DEV_RESET="false",
@@ -75,9 +76,7 @@ with psycopg.connect(admin_url, autocommit=True) as admin, tempfile.TemporaryDir
             check=True,
             capture_output=True,
         )
-        with psycopg.connect(
-            url.set(drivername="postgresql", database=name).render_as_string(hide_password=False)
-        ) as conn:
+        with psycopg.connect(psycopg_dsn(url, name)) as conn:
             conn.execute(
                 "INSERT INTO users (email, username, password_hash, role, is_active) "
                 "VALUES (%s,%s,%s,%s,true)",

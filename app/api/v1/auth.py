@@ -19,9 +19,10 @@ from app.services.auth_service import (
     create_user,
 )
 from app.services.session_service import (
-    consume_refresh_user_id,
     create_refresh_session,
+    get_refresh_user_id,
     revoke_refresh_session,
+    rotate_refresh_session,
 )
 
 router = APIRouter(
@@ -101,7 +102,7 @@ async def refresh(
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> TokenResponse:
 
-    user_id = await consume_refresh_user_id(
+    user_id = await get_refresh_user_id(
         data.refresh_token,
     )
 
@@ -123,21 +124,15 @@ async def refresh(
             detail="Invalid refresh token",
         )
 
-    # Rotate refresh token.
-    await revoke_refresh_session(
-        data.refresh_token,
-    )
+    access_token = create_access_token_for_user(user)
+    new_refresh_token = await rotate_refresh_session(data.refresh_token, user.id)
+    if new_refresh_token is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired refresh token",
+        )
 
-    new_refresh_token = await create_refresh_session(
-        user.id,
-    )
-
-    return TokenResponse(
-        access_token=create_access_token_for_user(
-            user,
-        ),
-        refresh_token=new_refresh_token,
-    )
+    return TokenResponse(access_token=access_token, refresh_token=new_refresh_token)
 
 
 @router.post("/logout")

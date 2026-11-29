@@ -36,6 +36,27 @@ test("login, inventory, Arabic RTL and mobile navigation", async ({
     fullPage: info.project.name === "desktop",
   });
 });
+test("desktop sign out stays visible while sidebar links scroll", async ({
+  page,
+}, info) => {
+  test.skip(info.project.name !== "desktop", "Desktop sidebar only");
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await api(page);
+  await login(page);
+
+  const signOut = page.getByRole("button", { name: "Sign out", exact: true });
+  await expect(signOut).toBeInViewport({ ratio: 1 });
+  const lastLink = page
+    .getByRole("navigation")
+    .getByRole("link", { name: "Unassigned history", exact: true });
+  await lastLink.scrollIntoViewIfNeeded();
+  await expect(lastLink).toBeInViewport({ ratio: 1 });
+  await expect(signOut).toBeInViewport({ ratio: 1 });
+  await signOut.click();
+  await expect(
+    page.getByRole("button", { name: "Sign in", exact: true }),
+  ).toBeVisible();
+});
 test("saving an unchanged staged image URL keeps the photo", async ({
   page,
 }) => {

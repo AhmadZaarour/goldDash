@@ -44,7 +44,8 @@ Navigation and write controls respect admin/cashier/employee roles. The backend
 remains the authority for permissions and business validation. Amounts are kept
 as decimal strings; checkout calculations use decimal.js. Retryable operations
 retain their key after network errors within the current page session. For an
-uncertain purchase, sale, or transfer, keep the form open and retry with the same details.
+uncertain sale, keep the form open and choose **Retry sale** to resend the
+original checkout. For a purchase or transfer, retry with the same details.
 No printer commands or print-specific label templates are included.
 
 ## Photos
@@ -96,8 +97,9 @@ for the combined status check and the later deployment gate.
 ## Production
 
 Run `npm ci && npm run build`, serve `dist` over HTTPS, and configure an SPA
-fallback to `index.html` for frontend routes. Proxy `/api` to FastAPI, preserve
-Authorization and Idempotency-Key headers, and allow photo requests up to 11 MB
+fallback to `index.html` for frontend routes. Proxy `/api` to FastAPI, forward the
+`Authorization`, `Idempotency-Key`, and `X-Business-Unit` headers, and allow
+photo requests up to 11 MB
 (the backend enforces a 10 MB source limit). See `nginx.conf.example` for the
 routing shape; add your actual TLS/domain configuration. Browser support targets
 current Chrome, Edge, Firefox and Safari. Chromium was exercised in this environment;

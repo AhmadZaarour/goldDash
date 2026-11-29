@@ -70,8 +70,9 @@ See [CI setup and reports](docs/ci.md) for activation and debugging.
    readiness and `/health` for liveness. Keep database/Redis ports private.
 5. Schedule PostgreSQL backups with retention and restore drills. Keep Redis
    private; losing refresh-token state logs users out and does not lose business
-   transactions. Do not downgrade migrations against live accounting data without
-   a reviewed recovery plan and backup.
+   transactions. If you restrict Redis commands through an ACL, allow `EVAL` for
+   atomic refresh-token rotation. Do not downgrade migrations against live
+   accounting data without a reviewed recovery plan and backup.
 
 Printing, supplier invoice return documents, and bank workflows remain separate
 integrations. Shop cash expenses and withdrawals are supported. Item photos can

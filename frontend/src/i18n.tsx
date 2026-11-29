@@ -401,6 +401,9 @@ const ar: Record<string, string> = {
     "محاولات تسجيل دخول كثيرة. حاول مجدداً لاحقاً.",
   "Unable to sign in right now. Try again.":
     "تعذّر تسجيل الدخول حالياً. حاول مجدداً.",
+  "Could not refresh your session. Try again.":
+    "تعذّر تجديد جلستك. حاول مجدداً.",
+  "Could not restore your session.": "تعذّر استعادة جلستك.",
   "Welcome back": "مرحباً بعودتك",
   "Your shop, in balance.": "متجرك، بكل تفاصيله.",
   "Manage your pieces, people and daily trade in one place.":
@@ -543,6 +546,9 @@ const ar: Record<string, string> = {
     "يمكن للمدير فقط إنشاء حسابات الموظفين.",
   "Keep this window open and retry after a connection failure.":
     "أبقِ النافذة مفتوحة وأعد المحاولة بعد انقطاع الاتصال.",
+  "The sale may have been recorded. Keep this window open and retry to check.":
+    "ربما تم تسجيل البيع. أبقِ النافذة مفتوحة وأعد المحاولة للتحقّق.",
+  "Retry sale": "إعادة محاولة البيع",
   "Final prices already include the discount.":
     "الأسعار النهائية تتضمن الخصم بالفعل.",
   "Sign-in failed": "تعذّر تسجيل الدخول",

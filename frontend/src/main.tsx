@@ -41,6 +41,7 @@ import {
   get,
   renew,
   onExpired,
+  ApiError,
   type User,
 } from "./api";
 import { Language, useLanguage } from "./i18n";
@@ -77,6 +78,8 @@ function App() {
   const { t, toggle, lang } = useLanguage();
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
+  const [restoreFailed, setRestoreFailed] = useState(false);
+  const [restoreAttempt, setRestoreAttempt] = useState(0);
   const [menu, setMenu] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
@@ -106,13 +109,28 @@ function App() {
       setUser(null);
       client.clear();
     });
-    renew()
-      .then(async (ok) => {
-        if (ok) signedIn(await get<User>("/auth/me"));
-      })
-      .catch(() => {})
-      .finally(() => setLoading(false));
+    return () => onExpired(() => {});
   }, []);
+  useEffect(() => {
+    let active = true;
+    async function restore() {
+      try {
+        if ((await renew()) && active) {
+          const me = await get<User>("/auth/me");
+          if (active) signedIn(me);
+        }
+      } catch (e) {
+        if (active && !(e instanceof ApiError && e.status === 401))
+          setRestoreFailed(true);
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+    void restore();
+    return () => {
+      active = false;
+    };
+  }, [restoreAttempt]);
   async function signout() {
     try {
       await logout();
@@ -121,11 +139,26 @@ function App() {
       setUser(null);
     }
   }
-  if (loading)
+  if (loading || restoreFailed)
     return (
       <main className="boot">
         <Gem size={32} />
-        <Busy />
+        {loading ? (
+          <Busy />
+        ) : (
+          <>
+            <p role="alert">{t("Could not restore your session.")}</p>
+            <button
+              onClick={() => {
+                setLoading(true);
+                setRestoreFailed(false);
+                setRestoreAttempt((attempt) => attempt + 1);
+              }}
+            >
+              {t("Try again")}
+            </button>
+          </>
+        )}
       </main>
     );
   if (!user)
@@ -172,7 +205,10 @@ function App() {
                 },
               ]}
               submit={async (v) => {
-                const me = await login(String(v.identifier), String(v.password));
+                const me = await login(
+                  String(v.identifier),
+                  String(v.password),
+                );
                 client.clear();
                 signedIn(me);
               }}

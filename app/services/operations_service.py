@@ -818,7 +818,7 @@ async def reverse_operation(db, operation_id, note, user_id, unit):
         else:
             line = original.details
             value = Decimal(line["value_usd"]) if line["value_usd"] is not None else None
-            await change_stock(
+            removed_value = await change_stock(
                 db,
                 unit=source,
                 location_id=source_location,
@@ -834,8 +834,12 @@ async def reverse_operation(db, operation_id, note, user_id, unit):
                 purity_id=line["purity_id"],
                 placement=line["placement"],
                 delta=Decimal(line["weight"]),
-                value=value,
+                value=removed_value,
             )
+            doc.details = {
+                **doc.details,
+                "value_usd": str(removed_value) if removed_value is not None else None,
+            }
     return {"id": doc.id, "kind": "reversal", "message": "Operation reversed"}
 
 
@@ -1093,8 +1097,9 @@ async def reverse_internal_payment(db, payment_id, note, user_id):
     source_location, dest_location = source_doc.other_location_id, source_doc.location_id
     cash = abs(original.making_usd) + original.cash_gold_usd
     await require_cash(db, source, source_location, cash)
+    stock_value = original.stock_value_usd
     if original.physical_gold_grams:
-        await change_stock(
+        stock_value = await change_stock(
             db,
             unit=source,
             location_id=source_location,
@@ -1110,7 +1115,7 @@ async def reverse_internal_payment(db, payment_id, note, user_id):
             purity_id=original.physical_purity_id,
             placement=source_doc.details["source_placement"],
             delta=original.physical_gold_grams,
-            value=original.stock_value_usd,
+            value=stock_value,
         )
     doc = await document(
         db,
@@ -1140,7 +1145,7 @@ async def reverse_internal_payment(db, payment_id, note, user_id):
         cash_gold_usd=original.cash_gold_usd,
         gold_price_usd=original.gold_price_usd,
         repayment_factor=original.repayment_factor,
-        stock_value_usd=original.stock_value_usd,
+        stock_value_usd=stock_value,
         reversal_of_id=original.id,
         created_by=user_id,
     )

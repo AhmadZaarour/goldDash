@@ -1,12 +1,16 @@
 """Persist normalized photos in the configured local image directory."""
 
 import asyncio
+import logging
 import re
 from pathlib import Path
+from uuid import uuid4
 
 from fastapi import HTTPException
 
 from app.core.config import settings
+
+logger = logging.getLogger(__name__)
 
 
 def _path(filename: str) -> Path:
@@ -15,11 +19,29 @@ def _path(filename: str) -> Path:
     return Path(settings.item_image_dir) / filename
 
 
+def _write_photo(path: Path, data: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary_path = path.with_name(f".{path.name}.{uuid4().hex}.tmp")
+    file = temporary_path.open("xb")
+    try:
+        with file:
+            if file.write(data) != len(data):
+                raise OSError("Incomplete photo write")
+        # Publish only a complete file and keep any existing photo at this path.
+        path.hardlink_to(temporary_path)
+    finally:
+        try:
+            temporary_path.unlink(missing_ok=True)
+        except OSError:
+            logger.warning(
+                "Could not remove temporary photo %s", temporary_path.name, exc_info=True
+            )
+
+
 async def write_photo(filename: str, data: bytes) -> None:
     path = _path(filename)
     try:
-        await asyncio.to_thread(path.parent.mkdir, parents=True, exist_ok=True)
-        await asyncio.to_thread(path.write_bytes, data)
+        await asyncio.to_thread(_write_photo, path, data)
     except OSError as error:
         raise HTTPException(503, "Photo storage is temporarily unavailable") from error
 

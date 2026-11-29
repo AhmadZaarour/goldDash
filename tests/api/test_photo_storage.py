@@ -1,4 +1,5 @@
 import asyncio
+import errno
 import io
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -80,15 +81,41 @@ async def test_expired_staged_photo_is_removed_on_next_upload(
     assert (await client.get(second.json()["image_url"])).status_code == 200
 
 
-async def test_upload_storage_failure_is_sanitized(client, photo_directory, monkeypatch):
-    def unavailable(self, data):
-        raise OSError("private filesystem details")
+async def test_partial_upload_failure_is_sanitized_and_removes_file(
+    client, photo_directory, monkeypatch
+):
+    open_file = Path.open
 
-    monkeypatch.setattr(Path, "write_bytes", unavailable)
+    def unavailable(path, *args, **kwargs):
+        file = open_file(path, *args, **kwargs)
+        if path.parent != photo_directory or file.mode != "xb":
+            return file
+        write = file.write
+
+        def write_partially(data):
+            write(data[:64])
+            raise OSError(errno.ENOSPC, "private filesystem details")
+
+        file.write = write_partially
+        return file
+
+    monkeypatch.setattr(Path, "open", unavailable)
     response = await client.post("/api/v1/purchases/photos", content=jpeg())
     assert response.status_code == 503
     assert response.json() == {"detail": "Photo storage is temporarily unavailable"}
     assert not list(photo_directory.iterdir())
+
+
+async def test_photo_write_does_not_overwrite_existing_file(photo_directory):
+    path = photo_directory / ("a" * 32 + ".jpg")
+    path.write_bytes(b"previous photo")
+
+    with pytest.raises(HTTPException) as failed:
+        await photo_storage.write_photo(path.name, b"new upload")
+
+    assert failed.value.status_code == 503
+    assert path.read_bytes() == b"previous photo"
+    assert list(photo_directory.iterdir()) == [path]
 
 
 async def test_database_failure_discards_uploaded_photo(client, photo_directory, monkeypatch):
@@ -121,6 +148,29 @@ async def test_concurrent_replacements_keep_only_current_photo(
     assert (await client.get(current_url)).status_code == 200
     assert (await client.get(first.json()["image_url"])).status_code == 404
     assert {path.name for path in photo_directory.glob("*.jpg")} == {current_url.rsplit("/", 1)[-1]}
+
+
+@pytest.mark.parametrize(
+    ("new_origin", "keep_old"), [("https://test", False), ("https://other.test", True)]
+)
+async def test_replacement_only_recognizes_absolute_urls_on_same_authority(
+    client, test_session_factory, photo_directory, new_origin, keep_old
+):
+    item, _ = await purchase_items(client, test_session_factory)
+    item_path = f"/api/v1/inventory/items/{item['id']}/photo"
+    image = jpeg()
+    first = await client.post(item_path, content=image)
+    assert first.status_code == 200, first.text
+    old_url = first.json()["image_url"]
+    assert old_url.startswith("http://test/")
+    old_file = photo_directory / old_url.rsplit("/", 1)[-1]
+    assert old_file.is_file()
+
+    replacement = await client.post(new_origin + item_path, content=image)
+    assert replacement.status_code == 200, replacement.text
+    assert (await client.get(replacement.json()["image_url"])).status_code == 200
+    assert (await client.get(old_url)).status_code == 404
+    assert old_file.is_file() == keep_old
 
 
 @pytest.mark.parametrize("new_url", [None, "https://example.com/new.jpg"])

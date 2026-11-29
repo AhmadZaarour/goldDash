@@ -142,11 +142,14 @@ async def commit_item_photo(
 
     if previous_url and previous_url != image_url:
         filename = previous_url.rsplit("/", 1)[-1]
-        if PHOTO_FILENAME.fullmatch(filename) and previous_url in {
-            f"{MEDIA_PATH}{filename}",
-            str(request.url_for("read_item_photo", filename=filename)),
-        }:
-            await discard_unreferenced_photo(db, filename)
+        if PHOTO_FILENAME.fullmatch(filename):
+            local_url = request.url_for("read_item_photo", filename=filename)
+            if previous_url in {
+                f"{MEDIA_PATH}{filename}",
+                str(local_url.replace(scheme="http")),
+                str(local_url.replace(scheme="https")),
+            }:
+                await discard_unreferenced_photo(db, filename)
     return item
 
 

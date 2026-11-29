@@ -43,13 +43,3 @@ async def get_inventory_balance(
             InventoryBalance.id == balance_id,
         )
     )
-
-async def get_inventory_balances(
-    db: AsyncSession,
-) -> list[InventoryBalance]:
-
-    result = await db.scalars(
-        select(InventoryBalance).order_by(InventoryBalance.id),
-    )
-
-    return list(result.all())

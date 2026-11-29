@@ -22,28 +22,20 @@ from app.core.database import Base, get_db
 from app.core.security import create_access_token, hash_password
 from app.main import app
 from app.models.user import User
-from app.services import operations_service, purchase_service, sale_service, session_service
+from app.services import (
+    gold_price,
+    operations_service,
+    purchase_service,
+    sale_service,
+    session_service,
+)
+from tests.resources import isolated_test_resources
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
-TEST_DATABASE_URL = settings.test_database_url
-TEST_REDIS_URL = settings.test_redis_url
-
-
-def _validate_test_configuration() -> None:
-    if not TEST_DATABASE_URL or "test" not in TEST_DATABASE_URL.lower():
-        raise RuntimeError(
-            "TEST_DATABASE_URL must be configured with a database name containing 'test'."
-        )
-    if TEST_DATABASE_URL == settings.database_url:
-        raise RuntimeError("TEST_DATABASE_URL must differ from DATABASE_URL.")
-    if not TEST_REDIS_URL:
-        raise RuntimeError("TEST_REDIS_URL must be configured.")
-    if TEST_REDIS_URL == settings.redis_url:
-        raise RuntimeError("TEST_REDIS_URL must differ from REDIS_URL.")
-
-
-_validate_test_configuration()
+TEST_DATABASE_URL, TEST_REDIS_URL, TEST_DATABASE = isolated_test_resources(
+    settings.database_url, settings.test_database_url, settings.redis_url, settings.test_redis_url
+)
 
 
 @pytest_asyncio.fixture(scope="session", loop_scope="session")
@@ -54,20 +46,21 @@ async def test_engine() -> AsyncGenerator[AsyncEngine, None]:
         pool_pre_ping=True,
     )
 
-    # Exercise the same migrations used to deploy the application.
-    migration_env = dict(os.environ, DATABASE_URL=TEST_DATABASE_URL)
-    await asyncio.to_thread(
-        subprocess.run,
-        [str(PROJECT_ROOT / ".venv/bin/alembic"), "upgrade", "head"],
-        cwd=PROJECT_ROOT,
-        env=migration_env,
-        check=True,
-        capture_output=True,
-    )
-    async with engine.begin() as connection:
-        await connection.execute(text("SELECT 1"))
-
     try:
+        async with engine.connect() as connection:
+            actual_database = await connection.scalar(text("SELECT current_database()"))
+        if actual_database != TEST_DATABASE:
+            raise RuntimeError("PostgreSQL did not connect to the configured test database.")
+        # Exercise the same migrations used to deploy the application.
+        migration_env = dict(os.environ, DATABASE_URL=TEST_DATABASE_URL)
+        await asyncio.to_thread(
+            subprocess.run,
+            [str(PROJECT_ROOT / ".venv/bin/alembic"), "upgrade", "head"],
+            cwd=PROJECT_ROOT,
+            env=migration_env,
+            check=True,
+            capture_output=True,
+        )
         yield engine
     finally:
         await engine.dispose()
@@ -86,21 +79,16 @@ async def test_session_factory(
 
 @pytest_asyncio.fixture(scope="session", loop_scope="session")
 async def test_redis() -> AsyncGenerator[Redis, None]:
-    redis = Redis.from_url(TEST_REDIS_URL, decode_responses=True)
-    await redis.ping()
-    await redis.flushdb()
-
-    try:
+    async with Redis.from_url(TEST_REDIS_URL, decode_responses=True) as redis:
+        await redis.ping()
         yield redis
-    finally:
-        await redis.flushdb()
-        await redis.aclose()
 
 
 @pytest_asyncio.fixture(autouse=True, loop_scope="session")
 async def isolate_test_state(
     test_session_factory: async_sessionmaker[AsyncSession],
     test_redis: Redis,
+    monkeypatch,
 ) -> AsyncGenerator[None, None]:
     async with test_session_factory() as session:
         for table in reversed(Base.metadata.sorted_tables):
@@ -108,13 +96,14 @@ async def isolate_test_state(
         await session.commit()
 
     await test_redis.flushdb()
-    original_redis = session_service.redis
-    session_service.redis = test_redis
+    monkeypatch.setattr(session_service, "redis", test_redis)
+    monkeypatch.setattr(gold_price, "redis", test_redis)
+    monkeypatch.setattr("app.main.redis", test_redis)
 
     try:
         yield
     finally:
-        session_service.redis = original_redis
+        await test_redis.flushdb()
 
 
 @pytest_asyncio.fixture(autouse=True, loop_scope="session")

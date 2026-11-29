@@ -48,14 +48,6 @@ async def create_item(
     raise ValueError("Could not generate a unique item barcode; retry the purchase")
 
 
-async def get_items(
-    db: AsyncSession,
-) -> list[InventoryItem]:
-    result = await db.scalars(select(InventoryItem).order_by(InventoryItem.id))
-
-    return list(result.all())
-
-
 async def get_item(
     db: AsyncSession,
     item_id: int,
@@ -120,13 +112,6 @@ async def get_stock(
     return await db.scalar(select(InventoryStock).where(InventoryStock.id == stock_id))
 
 
-async def get_all_stock(
-    db: AsyncSession,
-) -> list[InventoryStock]:
-    result = await db.scalars(select(InventoryStock).order_by(InventoryStock.id))
-    return list(result.all())
-
-
 async def update_stock(
     db: AsyncSession,
     stock: InventoryStock,
@@ -167,13 +152,6 @@ async def get_movement(
     movement_id: int,
 ) -> InventoryMovement | None:
     return await db.scalar(select(InventoryMovement).where(InventoryMovement.id == movement_id))
-
-
-async def get_all_movements(
-    db: AsyncSession,
-) -> list[InventoryMovement]:
-    result = await db.scalars(select(InventoryMovement).order_by(InventoryMovement.id))
-    return list(result.all())
 
 
 async def update_movement(

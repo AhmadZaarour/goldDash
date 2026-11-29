@@ -1,3 +1,7 @@
+import os
+import subprocess
+import sys
+from pathlib import Path
 from secrets import token_hex
 
 from app.core.config import Settings
@@ -22,3 +26,31 @@ def test_database_pooling_defaults_on_and_can_be_disabled(monkeypatch):
     assert runtime_settings().database_pooling is True
     monkeypatch.setenv("DATABASE_POOLING", "false")
     assert runtime_settings().database_pooling is False
+
+
+def test_development_reset_requires_explicit_enablement(monkeypatch):
+    monkeypatch.delenv("APP_ENVIRONMENT", raising=False)
+    monkeypatch.delenv("ENABLE_DEV_RESET", raising=False)
+    config = runtime_settings()
+    assert config.app_environment == "development"
+    assert config.enable_dev_reset is False
+
+    monkeypatch.setenv("ENABLE_DEV_RESET", "true")
+    assert runtime_settings().enable_dev_reset is True
+
+
+def test_alembic_offline_accepts_encoded_database_password():
+    # The initial revision can emit SQL without contacting a database.
+    result = subprocess.run(
+        [sys.executable, "-m", "alembic", "upgrade", "2c70f3adcdd5", "--sql"],
+        cwd=Path(__file__).resolve().parents[2],
+        env={
+            **os.environ,
+            "DATABASE_URL": "postgresql+asyncpg://example:fixture%40pw@example.invalid/db",
+        },
+        capture_output=True,
+        text=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "CREATE TABLE users" in result.stdout

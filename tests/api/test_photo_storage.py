@@ -1,3 +1,4 @@
+import asyncio
 import io
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -7,11 +8,14 @@ import pytest
 from fastapi import HTTPException
 from PIL import Image
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.models.inventoryItem import InventoryItem
 from app.models.photoUpload import PhotoUpload
 from app.services import item_photos_service, photo_storage
 from tests.api.test_backend_access import headers_for
+from tests.api.test_gold_workflows import invoice, setup_shop
 from tests.api.test_item_photos import jpeg
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
@@ -21,6 +25,19 @@ pytestmark = pytest.mark.asyncio(loop_scope="session")
 def photo_directory(monkeypatch, tmp_path):
     monkeypatch.setattr(settings, "item_image_dir", str(tmp_path))
     return tmp_path
+
+
+async def purchase_items(client, test_session_factory, photo_token=None):
+    body = invoice(await setup_shop(client, test_session_factory))
+    if photo_token is not None:
+        body["items"][0]["photo_token"] = photo_token
+    purchase = await client.post("/api/v1/purchases/item", json=body)
+    assert purchase.status_code == 201, purchase.text
+    items = await client.get(
+        "/api/v1/inventory/items", params={"purchase_id": purchase.json()["id"]}
+    )
+    assert items.status_code == 200, items.text
+    return items.json()
 
 
 async def test_staged_photo_preserves_normalization_and_workspace_authorization(
@@ -75,8 +92,6 @@ async def test_upload_storage_failure_is_sanitized(client, photo_directory, monk
 
 
 async def test_database_failure_discards_uploaded_photo(client, photo_directory, monkeypatch):
-    from sqlalchemy.ext.asyncio import AsyncSession
-
     async def fail_commit(self):
         raise RuntimeError("Simulated database failure")
 
@@ -84,6 +99,92 @@ async def test_database_failure_discards_uploaded_photo(client, photo_directory,
     with pytest.raises(RuntimeError, match="Simulated database failure"):
         await client.post("/api/v1/purchases/photos", content=jpeg())
     assert not list(photo_directory.iterdir())
+
+
+async def test_concurrent_replacements_keep_only_current_photo(
+    client, test_session_factory, photo_directory
+):
+    item, _ = await purchase_items(client, test_session_factory)
+    item_path = f"/api/v1/inventory/items/{item['id']}"
+    image = jpeg()
+    first = await client.post(f"{item_path}/photo", content=image)
+    assert first.status_code == 200, first.text
+
+    replacements = await asyncio.gather(
+        client.post(f"{item_path}/photo", content=image),
+        client.post(f"{item_path}/photo", content=image),
+    )
+    assert all(response.status_code == 200 for response in replacements)
+    current = await client.get(item_path)
+    current_url = current.json()["image_url"]
+    assert current_url in {response.json()["image_url"] for response in replacements}
+    assert (await client.get(current_url)).status_code == 200
+    assert (await client.get(first.json()["image_url"])).status_code == 404
+    assert {path.name for path in photo_directory.glob("*.jpg")} == {current_url.rsplit("/", 1)[-1]}
+
+
+@pytest.mark.parametrize("new_url", [None, "https://example.com/new.jpg"])
+async def test_patching_staged_photo_removes_file(
+    client, test_session_factory, photo_directory, new_url
+):
+    staged = await client.post("/api/v1/purchases/photos", content=jpeg())
+    assert staged.status_code == 201, staged.text
+    old_url = staged.json()["image_url"]
+    items = await purchase_items(client, test_session_factory, staged.json()["token"])
+    item = next(item for item in items if item["image_url"] == old_url)
+    assert (await client.get(old_url)).status_code == 200
+
+    updated = await client.patch(
+        f"/api/v1/inventory/items/{item['id']}/image", json={"image_url": new_url}
+    )
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["image_url"] == new_url
+    assert (await client.get(old_url)).status_code == 404
+    assert not list(photo_directory.iterdir())
+
+
+async def test_replacement_preserves_photo_referenced_by_another_workspace(
+    client, test_session_factory, photo_directory
+):
+    item, shared = await purchase_items(client, test_session_factory)
+    item_path = f"/api/v1/inventory/items/{item['id']}"
+    first = await client.post(f"{item_path}/photo", content=jpeg())
+    assert first.status_code == 200, first.text
+    shared_url = first.json()["image_url"]
+    async with test_session_factory() as db:
+        reference = await db.get(InventoryItem, shared["id"])
+        reference.unit = "factory"
+        reference.image_url = shared_url
+        await db.commit()
+
+    updated = await client.patch(f"{item_path}/image", json={"image_url": None})
+    assert updated.status_code == 200, updated.text
+    assert (photo_directory / shared_url.rsplit("/", 1)[-1]).is_file()
+    assert (await client.get(shared_url, headers={"X-Business-Unit": "factory"})).status_code == 200
+
+
+async def test_failed_replacement_preserves_previous_photo(
+    client, test_session_factory, photo_directory, monkeypatch
+):
+    item, _ = await purchase_items(client, test_session_factory)
+    item_path = f"/api/v1/inventory/items/{item['id']}"
+    image = jpeg()
+    first = await client.post(f"{item_path}/photo", content=image)
+    assert first.status_code == 200, first.text
+    old_url = first.json()["image_url"]
+
+    async def fail_commit(self):
+        raise RuntimeError("Simulated database failure")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(AsyncSession, "commit", fail_commit)
+        with pytest.raises(RuntimeError, match="Simulated database failure"):
+            await client.post(f"{item_path}/photo", content=image)
+
+    current = await client.get(item_path)
+    assert current.json()["image_url"] == old_url
+    assert (await client.get(old_url)).status_code == 200
+    assert {path.name for path in photo_directory.glob("*.jpg")} == {old_url.rsplit("/", 1)[-1]}
 
 
 async def test_cleanup_outage_is_reported_without_raising(monkeypatch, caplog):

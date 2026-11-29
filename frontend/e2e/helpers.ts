@@ -32,7 +32,7 @@ export async function api(page: Page, role = "admin") {
     else if (path === "/development/reset-status") body = { enabled: false };
     else if (path === "/insights/monthly-profit")
       body = {
-        month: url.searchParams.get("month"),
+        month: url.searchParams.get("month") ?? "2026-06",
         timezone: "Asia/Beirut",
         service_sales_usd: "0",
         service_sales_count: 0,

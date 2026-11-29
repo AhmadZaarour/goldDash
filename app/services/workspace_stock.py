@@ -52,6 +52,8 @@ async def change_stock(db, *, unit, location_id, purity_id, placement, delta, va
             removed = value4(value)
             if row.cost_usd is None or row.cost_usd < removed:
                 raise ValueError("The recorded stock value cannot cover this reversal")
+            if before == -delta and row.cost_usd != removed:
+                raise ValueError("Reversal would leave carrying value with no gold remaining")
         row.total_weight += delta
         if row.cost_usd is not None:
             row.cost_usd -= removed

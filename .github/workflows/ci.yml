@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [test, main, master]
+    branches: [test, test-features, main, master]
   pull_request:
   workflow_dispatch:
 

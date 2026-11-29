@@ -21,19 +21,6 @@ async def create_refresh_session(
     return token
 
 
-async def get_refresh_user_id(
-    token: str,
-) -> int | None:
-    user_id = await redis.get(
-        _session_key(token),
-    )
-
-    if user_id is None:
-        return None
-
-    return int(user_id)
-
-
 async def revoke_refresh_session(
     token: str,
 ) -> None:

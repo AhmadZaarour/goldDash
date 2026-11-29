@@ -10,14 +10,14 @@ from redis.exceptions import RedisError
 
 from app.core.redis import redis
 from app.services.customer_pricing import price_settings
-from app.services.gold_conversion import purchase_factor
+from app.services.gold_conversion import GRAMS_PER_OUNCE, purchase_factor
 
 QUOTE_KEY = "gold:quote:v1"
 COOLDOWN_KEY = "gold:attempt:v1"
 
 
 def ounce_quote(ounce: Decimal, fetched_at: datetime, source_updated_at: str | None = None):
-    gram = ounce / Decimal("31.1")
+    gram = ounce / GRAMS_PER_OUNCE
     return {
         "ounce_usd": str(ounce),
         "gram_24k_usd": str(gram),

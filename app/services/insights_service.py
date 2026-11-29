@@ -3,7 +3,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
-from sqlalchemy import case, func, select, true, union_all
+from sqlalchemy import and_, case, func, select, true, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -13,12 +13,14 @@ from app.models.factory import FactoryWeightLine
 from app.models.inventoryItem import InventoryItem
 from app.models.inventoryServicing import ServiceSale
 from app.models.itemReturn import ItemReturn
+from app.models.operations import InternalInvoiceLine, ProductionPiece
 from app.models.purchase import Purchase
 from app.models.purchaseItem import PurchaseItem
 from app.models.saleItem import SaleItem
 from app.models.sales import Sale
 from app.models.saleStock import SaleStock
 from app.models.supplierLedger import SupplierLedgerEntry
+from app.services.gold_conversion import GRAMS_PER_OUNCE
 
 
 async def monthly_profit_service(
@@ -36,35 +38,64 @@ async def monthly_profit_service(
     if location_id is not None and await db.get(Location, location_id) is None:
         raise HTTPException(404, "Location not found")
 
-    # Supplier gold liability is recorded in grams, valued at THIS sale's price.
-    # Reversing a return uses its original sale valuation, including on resale.
-    gold = PurchaseItem.gold_charge_in_grams * SaleItem.gold_price_per_gram
-    making = PurchaseItem.weight * PurchaseItem.making_charge
-    sold = (
+    # Internal supply records 24K-equivalent grams and an allocated USD making total.
+    # Older sales without an ounce snapshot still have their sale-time purity rate.
+    sale_price_24k = func.coalesce(
+        Sale.applied_ounce_usd / GRAMS_PER_OUNCE,
+        SaleItem.gold_price_per_gram / func.nullif(ProductionPiece.valuation_factor, 0),
+    )
+    purchase_gold = PurchaseItem.gold_charge_in_grams * SaleItem.gold_price_per_gram
+    supplied_gold_24k = func.coalesce(InternalInvoiceLine.gold_24k, ProductionPiece.gold_charge_24k)
+    gold = case(
+        (PurchaseItem.id.is_not(None), purchase_gold),
+        else_=supplied_gold_24k * sale_price_24k,
+    )
+    making = case(
+        (PurchaseItem.id.is_not(None), PurchaseItem.weight * PurchaseItem.making_charge),
+        else_=func.coalesce(InternalInvoiceLine.making_usd, ProductionPiece.making_charge),
+    )
+    customer_items = (
         select(
-            func.count(SaleItem.id).label("sold_count"),
-            func.coalesce(func.sum(SaleItem.sell_price), 0).label("sales"),
-            func.coalesce(func.sum(gold), 0).label("gold"),
-            func.coalesce(func.sum(making), 0).label("making"),
+            SaleItem.id,
+            Sale.location_id,
+            Sale.created_at,
+            SaleItem.sell_price,
+            gold.label("gold"),
+            making.label("making"),
         )
         .select_from(SaleItem)
         .join(Sale, Sale.id == SaleItem.sale_id)
         .join(InventoryItem, InventoryItem.id == SaleItem.inventory_item_id)
-        .join(PurchaseItem, PurchaseItem.id == InventoryItem.purchase_item_id)
-        .where(Sale.created_at >= start, Sale.created_at < end, Sale.kind == "customer")
+        .outerjoin(PurchaseItem, PurchaseItem.id == InventoryItem.purchase_item_id)
+        .outerjoin(ProductionPiece, ProductionPiece.id == InventoryItem.production_piece_id)
+        .outerjoin(
+            InternalInvoiceLine,
+            and_(
+                InternalInvoiceLine.invoice_id == InventoryItem.acquisition_internal_id,
+                InternalInvoiceLine.inventory_item_id == InventoryItem.id,
+            ),
+        )
+        .where(Sale.kind == "customer")
+        .subquery()
     )
+    sold = select(
+        func.count(customer_items.c.id).label("sold_count"),
+        func.coalesce(func.sum(customer_items.c.sell_price), 0).label("sales"),
+        func.coalesce(func.sum(customer_items.c.gold), 0).label("gold"),
+        func.coalesce(func.sum(customer_items.c.making), 0).label("making"),
+    ).where(customer_items.c.created_at >= start, customer_items.c.created_at < end)
     returns = (
         select(
             func.count(ItemReturn.id).label("returned_count"),
             func.coalesce(func.sum(ItemReturn.refund_usd), 0).label("refunds"),
-            func.coalesce(func.sum(gold + making), 0).label("restored"),
+            func.coalesce(
+                func.sum(customer_items.c.gold + customer_items.c.making),
+                0,
+            ).label("restored"),
         )
         .select_from(ItemReturn)
-        .join(SaleItem, SaleItem.id == ItemReturn.sale_item_id)
-        .join(Sale, Sale.id == SaleItem.sale_id)
-        .join(InventoryItem, InventoryItem.id == SaleItem.inventory_item_id)
-        .join(PurchaseItem, PurchaseItem.id == InventoryItem.purchase_item_id)
-        .where(ItemReturn.created_at >= start, ItemReturn.created_at < end, Sale.kind == "customer")
+        .join(customer_items, customer_items.c.id == ItemReturn.sale_item_id)
+        .where(ItemReturn.created_at >= start, ItemReturn.created_at < end)
     )
     expenses = select(func.coalesce(-func.sum(CashEntry.amount_usd), 0)).where(
         CashEntry.kind == "expense", CashEntry.created_at >= start, CashEntry.created_at < end
@@ -109,9 +140,9 @@ async def monthly_profit_service(
     if location_id is not None:
         service_revenue = service_revenue.where(ServiceSale.location_id == location_id)
         service_count = service_count.where(ServiceSale.location_id == location_id)
-        sold = sold.where(Sale.location_id == location_id)
+        sold = sold.where(customer_items.c.location_id == location_id)
         # Attribute a return to the original sale location for margin reporting.
-        returns = returns.where(Sale.location_id == location_id)
+        returns = returns.where(customer_items.c.location_id == location_id)
         expenses = expenses.where(CashEntry.location_id == location_id)
         supplier = supplier.where(Sale.location_id == location_id)
         supplier_purchases = supplier_purchases.where(Purchase.location_id == location_id)

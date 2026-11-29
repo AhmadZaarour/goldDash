@@ -36,23 +36,21 @@ from app.services.transaction_validation import require_active_location, require
 async def create_item_sale(
     db: AsyncSession,
     sale_data: SaleCreate,
+    *,
+    commit: bool = True,
 ) -> Sale:
     try:
         await require_active_location(db, sale_data.location_id)
-    except Exception:
-        await db.rollback()
-        raise
-    quote = await effective_quote(db, get_quote)
-    require_fresh_quote(quote)
-    quote = await trade_quote(db, quote, "sell")
-    sale = Sale(
-        **snapshot(quote),
-        **sale_data.model_dump(exclude={"items"}, exclude_none=True),
-        gold_quote_at=datetime.fromisoformat(quote["fetched_at"]),
-    )
-    db.add(sale)
+        quote = await effective_quote(db, get_quote)
+        require_fresh_quote(quote)
+        quote = await trade_quote(db, quote, "sell")
+        sale = Sale(
+            **snapshot(quote),
+            **sale_data.model_dump(exclude={"items"}, exclude_none=True),
+            gold_quote_at=datetime.fromisoformat(quote["fetched_at"]),
+        )
+        db.add(sale)
 
-    try:
         await db.flush()
 
         # Lock in a consistent order so overlapping multi-item sales cannot deadlock.
@@ -112,11 +110,12 @@ async def create_item_sale(
             )
         )
         await db.flush()
-        await db.commit()
+        if commit:
+            await db.commit()
+        await db.refresh(sale)
     except Exception:
         await db.rollback()
         raise
-    await db.refresh(sale)
     return sale
 
 
@@ -209,13 +208,6 @@ async def get_sale(
             Sale.id == sale_id,
         )
     )
-
-
-async def get_sales(
-    db: AsyncSession,
-) -> list[Sale]:
-    result = await db.scalars(select(Sale).order_by(Sale.id))
-    return list(result.all())
 
 
 async def get_sale_items(

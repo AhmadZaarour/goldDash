@@ -52,17 +52,6 @@ async def get_product(
     )
 
 
-async def get_products(
-    db: AsyncSession,
-) -> list[Product]:
-
-    result = await db.scalars(
-        select(Product).order_by(Product.id),
-    )
-
-    return list(result.all())
-
-
 async def update_product(
     db: AsyncSession,
     product: Product,

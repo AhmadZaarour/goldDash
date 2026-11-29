@@ -29,15 +29,6 @@ async def create_supplier(db: AsyncSession, supplier_data: SupplierCreate) -> Su
     return supplier
 
 
-async def get_suppliers(
-    db: AsyncSession,
-) -> list[Supplier]:
-
-    suppliers = await db.scalars(select(Supplier).order_by(Supplier.id))
-
-    return list(suppliers.all())
-
-
 async def get_supplier(
     db: AsyncSession,
     supplier_id: int,

@@ -1,6 +1,6 @@
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -23,6 +23,7 @@ from app.services.inventory_service import (
     get_movement,
     get_stock,
 )
+from app.services.item_photos_service import update_item_image_service
 
 router = APIRouter(
     prefix="/inventory",
@@ -196,16 +197,12 @@ async def get_all_stock_endpoint(
 async def update_item_image(
     item_id: int,
     data: InventoryItemImageUpdate,
+    request: Request,
     db: Annotated[AsyncSession, Depends(get_db)],
     current_user: AdminUser,
-) -> InventoryItemResponse:
-    item = await db.get(InventoryItem, item_id)
-    if item is None:
-        raise HTTPException(status_code=404, detail="Item not found")
-    item.image_url = str(data.image_url) if data.image_url is not None else None
-    await db.commit()
-    await db.refresh(item)
-    return item
+) -> InventoryItem:
+    image_url = str(data.image_url) if data.image_url is not None else None
+    return await update_item_image_service(item_id, image_url, request, db)
 
 
 # Compatibility aliases for the original item-only routes.

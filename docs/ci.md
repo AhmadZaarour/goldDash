@@ -1,7 +1,7 @@
 # Continuous integration
 
 The [CI workflow](../.github/workflows/ci.yml) runs on pull requests, pushes to
-`test`, `main` or `master`, and manual dispatch. New commits cancel older runs for
+`test`, `test-features`, `main` or `master`, and manual dispatch. New commits cancel older runs for
 the same branch or pull request. All jobs use read-only repository permissions;
 no deployment credentials or shop data are needed.
 
@@ -20,8 +20,8 @@ and 1 separate application and test state. The PostgreSQL service user can creat
 and drop databases because migration replay checks exercise disposable databases.
 The committed service password and signing key are disposable CI values.
 
-Migration commands explicitly target `TEST_DATABASE_URL`. Pytest also rejects
-an equal application/test URL, clears only its test state, and includes empty
+Migration commands explicitly target `TEST_DATABASE_URL`. Pytest requires distinct
+database names and Redis database numbers, clears only its test state, and includes empty
 schema upgrade, downgrade and replay checks. Gold-API requests are mocked by the
 backend tests; browser tests use a mocked application API. These checks complement
 the separate staging acceptance tests once hosting is available.

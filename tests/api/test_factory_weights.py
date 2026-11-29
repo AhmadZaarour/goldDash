@@ -7,8 +7,10 @@ from decimal import Decimal
 import pytest
 from sqlalchemy import func, select
 
-from app.models import GoldPurity, InventoryItem, ProductionPiece
+from app.models import GoldPurity, InventoryItem, ProductionPiece, Sale, SaleItem
+from app.models.itemReturn import ItemReturn
 from tests.api.test_backend_access import headers_for
+from tests.api.test_locations import test_create_location as make_location
 from tests.api.test_workspaces import header, overview, seed, shop
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
@@ -523,6 +525,77 @@ async def test_company_margin_keeps_production_cost_when_showroom_sells_received
     assert Decimal(own["profit_usd"]) == (500 - showroom_cost).quantize(Decimal("0.01"))
     assert Decimal(company["profit_usd"]) == (500 - company_cost).quantize(Decimal("0.01"))
     assert Decimal(company["internal_sales_usd"]) == 0
+
+
+@pytest.mark.parametrize("has_ounce_snapshot", [True, False])
+async def test_monthly_profit_values_factory_supplied_sale_and_return(
+    client, test_session_factory, purchase_market_quote, has_ounce_snapshot
+):
+    s = await setup(client, test_session_factory)
+    await completed(client, s)
+    invoice = await supply(client, s)
+    assert invoice.status_code == 201, invoice.text
+    receipt = await client.post(
+        f"/api/v1/operations/weight-internal-invoices/{invoice.json()['id']}/receive",
+        json={"pieces": [{"product_id": s["item"], "weight": "4"}]},
+        headers=header("showroom"),
+    )
+    assert receipt.status_code == 201, receipt.text
+    item_id = receipt.json()["inventory_item_ids"][0]
+    sale = await client.post(
+        "/api/v1/sales/item",
+        json={
+            "location_id": s["location"],
+            "items": [{"inventory_item_id": item_id, "sell_price": "500", "discount": "0"}],
+        },
+        headers=header("showroom"),
+    )
+    assert sale.status_code == 201, sale.text
+    async with test_session_factory() as db:
+        recorded_sale = await db.get(Sale, sale.json()["id"])
+        line = await db.scalar(select(SaleItem).where(SaleItem.sale_id == recorded_sale.id))
+        sale_item_id = line.id
+        recorded_sale.created_at = datetime(2026, 4, 15, tzinfo=UTC)
+        if not has_ounce_snapshot:
+            recorded_sale.applied_ounce_usd = None
+        await db.commit()
+
+    purchase_market_quote["gram_24k_usd"] = "140"
+    return_location = (await make_location(client)).json()["id"]
+    returned = await client.post(
+        "/api/v1/inventory/returns",
+        json={"sale_item_id": sale_item_id, "location_id": return_location, "refund_usd": "480"},
+        headers=header("showroom"),
+    )
+    assert returned.status_code == 201, returned.text
+    async with test_session_factory() as db:
+        record = await db.get(ItemReturn, returned.json()["id"])
+        record.created_at = datetime(2026, 5, 15, tzinfo=UTC)
+        await db.commit()
+
+    async def report(month, location_id):
+        response = await client.get(
+            "/api/v1/insights/monthly-profit",
+            params={"month": month, "location_id": location_id},
+            headers=header("showroom"),
+        )
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    april = await report("2026-04", s["location"])
+    assert april["customer_sales_count"] == 1
+    assert Decimal(april["sales_usd"]) == 500
+    # 4 g of 18K gives 3.015 g of 24K at $100.50/g. Making was $2/g of 18K.
+    assert Decimal(april["gold_value_usd"]) == Decimal("303.01")
+    assert Decimal(april["making_cost_usd"]) == 8
+    assert Decimal(april["net_profit_usd"]) == Decimal("188.99")
+
+    may = await report("2026-05", s["location"])
+    assert may["returned_items_count"] == 1
+    assert Decimal(may["refunds_usd"]) == 480
+    assert Decimal(may["restored_cost_usd"]) == Decimal("311.01")
+    assert Decimal(may["net_profit_usd"]) == Decimal("-168.99")
+    assert (await report("2026-05", return_location))["returned_items_count"] == 0
 
 
 async def test_invoice_rounds_making_charge_once_and_finished_seed_can_reverse(

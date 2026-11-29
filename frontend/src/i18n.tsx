@@ -328,11 +328,11 @@ const ar: Record<string, string> = {
   "Less customer refunds": "يخصم: المبالغ المعادة للعملاء",
   "Net customer sales": "صافي مبيعات العملاء",
   "Gold value at sale": "قيمة الذهب عند البيع",
-  "Supplier making cost on sold pieces": "تكلفة مصنعية المورد للقطع المباعة",
+  "Making cost on sold pieces": "تكلفة مصنعية القطع المباعة",
   "Less cost restored by returns": "يخصم: التكلفة المستعادة من المرتجعات",
   "Net cost of sold pieces": "صافي تكلفة القطع المباعة",
-  "Gold value uses the purchase gold-charge grams and the sale gold price. Discounts are already included in collected prices. Returns reverse their original sale valuation in the return month.":
-    "تحتسب قيمة الذهب من غرامات استحقاق المورد عند الشراء وسعر الذهب عند البيع. الأسعار المحصلة تشمل الخصم مسبقاً. تعكس المرتجعات تقييم البيع الأصلي في شهر الإرجاع.",
+  "Gold value uses the recorded gold charge and the gold price at sale. Discounts are already included in collected prices. Returns reverse their original sale valuation in the return month.":
+    "تحتسب قيمة الذهب من غرامات الذهب المستحقة المسجّلة وسعر الذهب عند البيع. الأسعار المحصلة تشمل الخصم مسبقاً. تعكس المرتجعات تقييم البيع الأصلي في شهر الإرجاع.",
   "Supplier payments and owner withdrawals are balance movements, not profit expenses.":
     "دفعات المورد ومسحوبات المالك حركات أرصدة وليست مصاريف ربحية.",
   "Supplier trades — separate from profit": "تجارة الموردين — منفصلة عن الربح",
@@ -393,6 +393,14 @@ const ar: Record<string, string> = {
   Email: "البريد الإلكتروني",
   Password: "كلمة المرور",
   "Sign in": "تسجيل الدخول",
+  "Could not reach the sign-in service. Try again.":
+    "تعذّر الاتصال بخدمة تسجيل الدخول. حاول مجدداً.",
+  "Check the format of your sign-in details.":
+    "تحقّق من صيغة بيانات تسجيل الدخول.",
+  "Too many sign-in attempts. Try again later.":
+    "محاولات تسجيل دخول كثيرة. حاول مجدداً لاحقاً.",
+  "Unable to sign in right now. Try again.":
+    "تعذّر تسجيل الدخول حالياً. حاول مجدداً.",
   "Welcome back": "مرحباً بعودتك",
   "Your shop, in balance.": "متجرك، بكل تفاصيله.",
   "Manage your pieces, people and daily trade in one place.":
@@ -450,7 +458,6 @@ const ar: Record<string, string> = {
   "Item purchase": "شراء قطع",
   "Bulk purchase": "شراء ذهب بالوزن",
   "Customer sale": "بيع للعميل",
-  "Supplier bulk sale": "بيع ذهب للمورد",
   "Invoice number": "رقم الفاتورة",
   Notes: "ملاحظات",
   "Add piece": "إضافة قطعة",

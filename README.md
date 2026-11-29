@@ -38,13 +38,15 @@ uv run alembic check
 ```
 
 Tests use TEST_DATABASE_URL and TEST_REDIS_URL, clear test state, and exercise
-Alembic rather than create_all. Never point them at development/business data.
+Alembic rather than create_all. Use a separate PostgreSQL database with `test` as
+a name component and select a different Redis database number from REDIS_URL.
+Never point the tests at development or business data.
 The migration replay test creates and drops a uniquely named temporary database;
 the test PostgreSQL role needs CREATEDB. Coverage must remain at least 80%.
 
 ## Continuous integration
 
-GitHub Actions checks pull requests and pushes to `test`, `main` and `master`.
+GitHub Actions checks pull requests and pushes to `test`, `test-features`, `main` and `master`.
 It runs the backend on Python 3.12/3.13 with disposable PostgreSQL/Redis services,
 verifies migrations and 80% minimum coverage, builds/tests the frontend on Node.js
 24, and runs desktop/mobile Playwright checks. The **CI passed** status combines

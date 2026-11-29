@@ -36,6 +36,52 @@ test("login, inventory, Arabic RTL and mobile navigation", async ({
     fullPage: info.project.name === "desktop",
   });
 });
+test("saving an unchanged staged image URL keeps the photo", async ({
+  page,
+}) => {
+  await api(page);
+  const imageUrl = "/api/v1/media/items/0123456789abcdef0123456789abcdef.jpg";
+  const item = {
+    id: 1,
+    barcode: "GI1234567890ABCDEF",
+    product_name: "Classic gold ring",
+    base_cost_usd: "165.00",
+    status: "in_stock",
+    image_url: imageUrl,
+  };
+  const patches: unknown[] = [];
+  await page.route("**/api/v1/inventory/items?**", (route) =>
+    route.fulfill({ json: [item] }),
+  );
+  await page.route("**/api/v1/inventory/items/1/image", async (route) => {
+    expect(route.request().method()).toBe("PATCH");
+    const body = route.request().postDataJSON();
+    patches.push(body);
+    if (body.image_url === imageUrl)
+      return route.fulfill({
+        status: 422,
+        json: { detail: "Invalid image URL" },
+      });
+    return route.fulfill({ json: { ...item, image_url: body.image_url } });
+  });
+
+  await login(page);
+  await navigate(page, "Inventory");
+  await page.getByRole("button", { name: "View", exact: true }).click();
+  await page.getByRole("button", { name: "Image URL", exact: true }).click();
+  const editor = page.getByRole("dialog", { name: "Update photo" });
+  await expect(editor.getByLabel("Image URL")).toHaveValue(imageUrl);
+  await editor.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(editor).toHaveCount(0);
+  expect(patches).toEqual([]);
+
+  await page.getByRole("button", { name: "View", exact: true }).click();
+  await page.getByRole("button", { name: "Image URL", exact: true }).click();
+  await editor.getByLabel("Image URL").fill("");
+  await editor.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(editor).toHaveCount(0);
+  expect(patches).toEqual([{ image_url: null }]);
+});
 test("cashier navigation does not expose admin or inventory write controls", async ({
   page,
 }) => {
@@ -192,11 +238,22 @@ test("supplier balances, shortage warning and full settlement", async ({
 test("monthly profit filters, breakdown and Arabic layout", async ({
   page,
 }, info) => {
+  await page.clock.setFixedTime(new Date("2026-05-31T21:30:00Z"));
   await api(page);
+  const initialReport = page.waitForRequest((request) => {
+    const url = new URL(request.url());
+    return url.pathname.endsWith("/insights/monthly-profit");
+  });
   await login(page);
+  expect(new URL((await initialReport).url()).searchParams.has("month")).toBe(
+    false,
+  );
   await expect(
     page.getByRole("heading", { name: "Monthly profit", exact: true }),
   ).toBeVisible();
+  await expect(page.getByLabel("Month", { exact: true })).toHaveValue(
+    "2026-06",
+  );
   await expect(page.getByText("$140.00", { exact: true })).toBeVisible();
   const request = page.waitForRequest((r) =>
     r.url().includes("/insights/monthly-profit?month=2026-04"),

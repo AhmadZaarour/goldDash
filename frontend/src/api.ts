@@ -78,8 +78,15 @@ export async function login(identifier: string, password: string) {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ identifier, password }),
+  }).catch(() => {
+    throw new Error("Could not reach the sign-in service. Try again.");
   });
-  if (!r.ok) throw new Error("Invalid username, email or password");
+  if (r.status === 401) throw new Error("Invalid username, email or password");
+  if (r.status === 422)
+    throw new Error("Check the format of your sign-in details.");
+  if (r.status === 429)
+    throw new Error("Too many sign-in attempts. Try again later.");
+  if (!r.ok) throw new Error("Unable to sign in right now. Try again.");
   save(await r.json());
   return request<User>("/auth/me");
 }
@@ -157,9 +164,6 @@ export async function all(path: string): Promise<Row[]> {
     rows = [...rows, ...p.rows];
     if (p.rows.length < 100 || rows.length >= p.total) return rows;
   }
-}
-export function apiBase() {
-  return base;
 }
 export class Operation {
   private pending = new Map<string, string>();

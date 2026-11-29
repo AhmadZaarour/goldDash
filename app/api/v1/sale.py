@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -17,6 +17,7 @@ from app.schemas.sales import (
     SaleStockCreate,
     SaleStockResponse,
 )
+from app.services.idempotency import claim_operation, complete_operation
 from app.services.sale_service import (
     create_item_sale,
     create_stock_sale,
@@ -40,8 +41,18 @@ async def create_sale_endpoint(
     sale_data: SaleCreate,
     db: Annotated[AsyncSession, Depends(get_db)],
     current_user: CashierUser,
+    idempotency_key: Annotated[
+        str | None, Header(alias="Idempotency-Key", min_length=1, max_length=100)
+    ] = None,
 ) -> SaleResponse:
     require_workspace("showroom")
+    receipt = None
+    if idempotency_key is not None:
+        receipt, replayed = await claim_operation(
+            db, current_user.id, "sale:item", idempotency_key, sale_data
+        )
+        if replayed:
+            return SaleResponse.model_validate(receipt.response_data)
     sale_data = sale_data.model_copy(
         update={"created_by": current_user.id, "created_at": datetime.now(UTC)}
     )
@@ -49,13 +60,17 @@ async def create_sale_endpoint(
         sale = await create_item_sale(
             db,
             sale_data,
+            commit=receipt is None,
         )
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=str(exc),
         ) from exc
-    return sale
+    result = SaleResponse.model_validate(sale)
+    if receipt is not None:
+        await complete_operation(db, receipt, result)
+    return result
 
 
 @router.post(

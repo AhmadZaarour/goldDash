@@ -1,4 +1,5 @@
 import { chromium } from "playwright";
+import { expect } from "@playwright/test";
 import assert from "node:assert/strict";
 const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM_PATH || undefined,
@@ -20,6 +21,11 @@ async function save() {
     .getByRole("button", { name: "Save", exact: true })
     .click();
   await page.getByRole("dialog").waitFor({ state: "detached" });
+}
+function cashStat(label) {
+  return page.locator(".stats .stat").filter({
+    has: page.getByText(label, { exact: true }),
+  }).locator("strong");
 }
 try {
   await page.goto(base);
@@ -83,7 +89,7 @@ try {
     .selectOption({ label: "Classic ring · RING-01" });
   for (const [label, value] of [
     ["Weight (g)", "2.5"],
-    ["Making charge (USD)", "8.60"],
+    ["Making charge (USD/g)", "8.60"],
   ])
     await page.getByLabel(label, { exact: true }).fill(value);
   const purchaseResponse = page.waitForResponse(
@@ -118,14 +124,15 @@ try {
       r.url().endsWith("/api/v1/sales/item") && r.request().method() === "POST",
   );
   await page.getByRole("button", { name: "Confirm", exact: true }).click();
-  assert.equal((await saleResponse).status(), 201);
+  const sale = await saleResponse;
+  assert.equal(sale.status(), 201, await sale.text());
   await page.getByRole("dialog").waitFor({ state: "detached" });
   await nav("Cash drawer");
   await page
     .locator(".filters")
     .getByLabel("Location", { exact: true })
     .selectOption({ label: "Main showroom" });
-  await page.getByText("$125.25", { exact: true }).first().waitFor();
+  await expect(cashStat("Customer receipts")).toHaveText("$125.25");
   await page.getByRole("button", { name: "Expense", exact: true }).click();
   await page
     .getByRole("dialog")
@@ -134,7 +141,7 @@ try {
   await page.getByLabel("Amount (USD)", { exact: true }).fill("12.50");
   await page.getByLabel("Description", { exact: true }).fill("Packaging");
   await save();
-  await page.getByText("$112.75", { exact: true }).waitFor();
+  await expect(cashStat("Net movement")).toHaveText("$112.75");
   await page.getByRole("button", { name: "العربية", exact: true }).click();
   assert.equal(await page.locator("html").getAttribute("dir"), "rtl");
   await page.screenshot({

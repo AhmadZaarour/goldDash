@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.goldPurities import GoldPurity
 
 GRAM = Decimal("0.001")
+GRAMS_PER_OUNCE = Decimal("31.1")
 
 
 def purchase_factor(purity: GoldPurity) -> Decimal:

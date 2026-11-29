@@ -30,16 +30,6 @@ async def create_category(
 
     return category
 
-async def get_categories(
-        db: AsyncSession,
-) -> list[Category]:
-
-    categories = await db.scalars(
-        select(Category).order_by(Category.id)
-    )
-
-    return list(categories.all())
-
 async def get_category(
     db: AsyncSession,
     category_id: int,

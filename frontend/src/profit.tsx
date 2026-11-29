@@ -43,18 +43,20 @@ interface ProfitReport {
 
 export function MonthlyProfitView() {
   const { t } = useLanguage();
-  const now = new Date();
-  const [month, setMonth] = useState(
-    `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`,
-  );
+  const [month, setMonth] = useState<string | null>(null);
   const [location, setLocation] = useState("");
   const report = useQuery({
     queryKey: ["list", "monthly-profit", month, location],
-    queryFn: () =>
-      get<ProfitReport>(
-        `/insights/monthly-profit?month=${month}${location ? `&location_id=${location}` : ""}`,
-      ),
-    enabled: /^\d{4}-(0[1-9]|1[0-2])$/.test(month),
+    queryFn: () => {
+      const params = new URLSearchParams();
+      if (month) params.set("month", month);
+      if (location) params.set("location_id", location);
+      const query = params.toString();
+      return get<ProfitReport>(
+        "/insights/monthly-profit" + (query ? "?" + query : ""),
+      );
+    },
+    enabled: month === null || /^\d{4}-(0[1-9]|1[0-2])$/.test(month),
   });
   const data = report.data;
   return (
@@ -71,7 +73,7 @@ export function MonthlyProfitView() {
           <input
             type="month"
             aria-label={t("Month")}
-            value={month}
+            value={month ?? data?.month ?? ""}
             onChange={(e) => setMonth(e.target.value)}
           />
         </label>
@@ -89,7 +91,7 @@ export function MonthlyProfitView() {
           />
         </label>
       </div>
-      {!month && <p>{t("Choose a month to see profit.")}</p>}
+      {month === "" && <p>{t("Choose a month to see profit.")}</p>}
       {report.isFetching && <Busy />}
       <ErrorBox error={report.error} />
       {data && (
@@ -127,7 +129,7 @@ export function MonthlyProfitView() {
                 ["Less customer refunds", data.refunds_usd],
                 ["Net customer sales", data.net_sales_usd],
                 ["Gold value at sale", data.gold_value_usd],
-                ["Supplier making cost on sold pieces", data.making_cost_usd],
+                ["Making cost on sold pieces", data.making_cost_usd],
                 ["Less cost restored by returns", data.restored_cost_usd],
                 ["Net cost of sold pieces", data.net_cost_usd],
               ] as const
@@ -141,7 +143,7 @@ export function MonthlyProfitView() {
           <p>
             <small>
               {t(
-                "Gold value uses the purchase gold-charge grams and the sale gold price. Discounts are already included in collected prices. Returns reverse their original sale valuation in the return month.",
+                "Gold value uses the recorded gold charge and the gold price at sale. Discounts are already included in collected prices. Returns reverse their original sale valuation in the return month.",
               )}
             </small>
           </p>

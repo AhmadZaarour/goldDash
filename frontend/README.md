@@ -43,8 +43,8 @@ backend's exact `CORS_ORIGINS`. Never put secrets in VITE-prefixed variables.
 Navigation and write controls respect admin/cashier/employee roles. The backend
 remains the authority for permissions and business validation. Amounts are kept
 as decimal strings; checkout calculations use decimal.js. Retryable operations
-retain their key after network errors within the current page session. Keep the
-form open and retry an uncertain purchase/transfer rather than creating a new one.
+retain their key after network errors within the current page session. For an
+uncertain purchase, sale, or transfer, keep the form open and retry with the same details.
 No printer commands or print-specific label templates are included.
 
 ## Photos
@@ -78,11 +78,12 @@ ephemeral admin, and uses the browser to perform catalog → purchase → photo 
 → expense. It drops that database and stops its own servers afterward:
 
 ```sh
-# From the repository root; requires PostgreSQL CREATEDB privilege and ports 8001/5175.
+# From the repository root. Requires PostgreSQL CREATEDB privilege.
 CHROMIUM_PATH=/usr/bin/chromium PYTHONPATH=. .venv/bin/python frontend/scripts/live-smoke.py
 ```
 
-It uses the test database connection settings and does not modify shop data.
+It uses `TEST_DATABASE_URL` and `TEST_REDIS_URL` with a temporary PostgreSQL database
+and a fixed test quote.
 
 ## CI
 

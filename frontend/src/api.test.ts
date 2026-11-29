@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Operation, request, renew, clearSession } from "./api";
+import { Operation, request, renew, clearSession, login } from "./api";
 const json = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data), {
     status,
@@ -8,6 +8,28 @@ const json = (data: unknown, status = 200) =>
 afterEach(() => {
   clearSession();
   vi.unstubAllGlobals();
+});
+describe("sign-in errors", () => {
+  it.each([
+    [401, "Invalid username, email or password"],
+    [422, "Check the format of your sign-in details."],
+    [429, "Too many sign-in attempts. Try again later."],
+    [503, "Unable to sign in right now. Try again."],
+  ])("reports HTTP %i without starting a session", async (status, message) => {
+    const fetcher = vi.fn().mockResolvedValue(json({}, status));
+    vi.stubGlobal("fetch", fetcher);
+
+    await expect(login("owner", "test-password")).rejects.toThrow(message);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(sessionStorage.getItem("gold-refresh")).toBeNull();
+  });
+
+  it("reports when the sign-in service cannot be reached", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("offline")));
+    await expect(login("owner", "test-password")).rejects.toThrow(
+      "Could not reach the sign-in service. Try again.",
+    );
+  });
 });
 describe("API operations", () => {
   it("retains the same retry key after an uncertain response and resets it after success", async () => {

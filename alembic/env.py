@@ -14,10 +14,8 @@ from app.core.database import Base
 # access to the values within the .ini file in use.
 config = context.config
 
-config.set_main_option(
-    "sqlalchemy.url",
-    settings.database_url,
-)
+# ConfigParser uses %% to represent a literal percent in a URL escape.
+config.set_main_option("sqlalchemy.url", settings.database_url.replace("%", "%%"))
 
 # Interpret the config file for Python logging.
 # This line sets up loggers basically.

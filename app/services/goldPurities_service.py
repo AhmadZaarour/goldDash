@@ -41,15 +41,6 @@ async def create_gold_purity(
     return gold_purity
 
 
-async def get_gold_purities(
-    db: AsyncSession,
-) -> list[GoldPurity]:
-
-    gold_purities = await db.scalars(select(GoldPurity).order_by(GoldPurity.id))
-
-    return list(gold_purities.all())
-
-
 async def get_gold_purity(
     db: AsyncSession,
     gold_purity_id: int,

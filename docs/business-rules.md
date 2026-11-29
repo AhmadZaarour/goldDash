@@ -283,6 +283,7 @@ release supports customer item returns and supplier settlement corrections.
 
 `POST /purchases/item`, `/purchases/customer-stock`, and `/inventory/stocks/transfer`
 require an `Idempotency-Key` header (1–100 characters, not blank), under `/api/v1`.
+`POST /sales/item` accepts the same header, and browser checkout sends it.
 Generate a new key for each intentional operation. Retain the same key, request
 data, and signed-in account when retrying after a timeout. Keys are scoped to the
 user and operation. The original result and all business changes commit atomically;
@@ -352,18 +353,21 @@ log cash movements; they do not execute payments or modify supplier obligations.
 ## Monthly dashboard profit
 
 Admin-only `GET /api/v1/insights/monthly-profit?month=YYYY-MM` optionally accepts
-`location_id`. Omission includes all locations. Calendar boundaries use
-`REPORT_TIMEZONE` (default `Asia/Beirut`); the end of the month is exclusive.
+`location_id`. Omit `location_id` to include all locations or omit `month` to
+report on the current month. Calendar boundaries use `REPORT_TIMEZONE` (default
+`Asia/Beirut`) and exclude the start of the following month.
 The frontend provides month/location filters in English and Arabic. The current
 month includes transactions recorded so far. Empty months return zero totals;
 expense-only months can show a loss.
 
 Customer profit uses the **gold price recorded on each sale**, as agreed:
 
-- Gold value = the piece's purchase `gold_charge_in_grams` × the sale's
-  `gold_price_per_gram`. This values the supplier's gold obligation, including
-  any gram charge, rather than using the original purchase gold price.
-- Cost of a sold piece = that gold value + physical purchase weight × its USD/g making rate.
+- For a supplier purchase, gold value = purchase `gold_charge_in_grams` × the
+  sale's `gold_price_per_gram`. Add physical purchase weight × its USD/g making
+  rate to get the cost of the sold piece.
+- For a factory-supplied piece, gold value = its recorded 24K-equivalent gold
+  charge × the sale's 24K rate. Add its allocated USD making cost to get the cost
+  of the sold piece.
 - Net sales = final collected `sell_price` amounts − customer refunds.
   Discounts are already included in the collected amounts.
 - Returns restore the original sale's gold valuation plus making cost in the

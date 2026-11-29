@@ -531,6 +531,7 @@ export function Inventory() {
   const params = Object.fromEntries(
     Object.entries(filters).filter(([, v]) => v !== ""),
   ) as Record<string, string>;
+  const currentImageUrl = String(item?.image_url ?? "");
   async function upload(file: File | undefined) {
     if (!file || !item) return;
     setPhotoBusy(true);
@@ -729,7 +730,7 @@ export function Inventory() {
                 />
               </label>
             )}
-            {can.employee && (
+            {can.admin && (
               <button
                 className="secondary"
                 onClick={() => setAction("Update photo")}
@@ -789,22 +790,18 @@ export function Inventory() {
                     ]
             }
             initial={
-              action === "Update photo"
-                ? {
-                    image_url:
-                      text(item?.image_url) === "—"
-                        ? ""
-                        : String(item?.image_url ?? ""),
-                  }
-                : {}
+              action === "Update photo" ? { image_url: currentImageUrl } : {}
             }
             submit={(v) => {
-              if (action === "Update photo")
+              if (action === "Update photo") {
+                const imageUrl = String(v.image_url ?? "");
+                if (imageUrl === currentImageUrl) return Promise.resolve();
                 return op.current.send(
                   `/inventory/items/${item!.id}/image`,
-                  { image_url: v.image_url || null },
+                  { image_url: imageUrl || null },
                   "PATCH",
                 );
+              }
               if (action === "Item transfer")
                 return op.current.send(
                   `/inventory/items/${item!.id}/transfer`,
@@ -896,18 +893,19 @@ function PurchasePhoto({
   );
 }
 
+type TradeKind = "itemPurchase" | "customerBulkPurchase" | "customerSale";
+
 function TradeForm({
   kind,
   done,
 }: {
-  kind: "itemPurchase" | "customerBulkPurchase" | "customerSale" | "bulkSale";
+  kind: TradeKind;
   done: () => void;
 }) {
   const { t } = useLanguage();
   const purchase = kind.endsWith("Purchase");
   const workspace = useWorkspace();
   const customerBulk = kind === "customerBulkPurchase";
-  const bulk = kind.startsWith("bulk") || customerBulk;
   const [head, setHead] = useLocationValues();
   const [lines, setLines] = useState<Values[]>([{}]);
   const [scan, setScan] = useState("");
@@ -973,7 +971,7 @@ function TradeForm({
     locationField,
     ...(customerBulk
       ? []
-      : purchase || kind === "bulkSale"
+      : kind === "itemPurchase"
         ? [supplierField]
         : [
             {
@@ -1001,27 +999,20 @@ function TradeForm({
             amount("weight", "Weight (g)"),
             amount("paid_usd", "Total paid (USD)"),
           ]
-        : kind === "bulkSale"
-          ? [
-              { ...purity, key: "gold_purity_id" },
-              amount("weight", "Weight (g)"),
-              amount("gold_charge_in_grams", "Gold charge (g)"),
-              amount("making_charge", "Making charge (USD)"),
-            ]
-          : [
-              {
-                key: "inventory_item_id",
-                label: "Product",
-                type: "select",
-                resource: "inventory/items",
-                required: true,
-                filter: (r) =>
-                  r.status === "in_stock" &&
-                  String(r.location_id) === String(head.location_id),
-              },
-              amount("discount", "Discount (USD)"),
-              amount("sell_price", "Final price (USD)"),
-            ];
+        : [
+            {
+              key: "inventory_item_id",
+              label: "Product",
+              type: "select",
+              resource: "inventory/items",
+              required: true,
+              filter: (r) =>
+                r.status === "in_stock" &&
+                String(r.location_id) === String(head.location_id),
+            },
+            amount("discount", "Discount (USD)"),
+            amount("sell_price", "Final price (USD)"),
+          ];
   async function addBarcode(value = scan) {
     if (lookupRequest.current) return;
     setError(undefined);
@@ -1085,8 +1076,7 @@ function TradeForm({
       const payload = toPayload(headerFields, head);
       const converted = lines.map((v) => {
         const row = toPayload(lineFields, v);
-        if ((purchase && !bulk) || kind === "bulkSale")
-          row.supplier_id = Number(head.supplier_id);
+        if (kind === "itemPurchase") row.supplier_id = Number(head.supplier_id);
         return row;
       });
       if (kind === "itemPurchase") {
@@ -1103,17 +1093,13 @@ function TradeForm({
       }
       if (customerBulk)
         Object.assign(payload, converted[0], { placement: workspace });
-      if (kind === "bulkSale") delete payload.supplier_id;
-      if (customerBulk) {
-        /* flat request; no customer identity */
-      } else if (bulk) payload.item = converted[0];
       else payload.items = converted;
       const path = customerBulk
         ? "/purchases/customer-stock"
         : purchase
-          ? "/purchases/" + (bulk ? "stock" : "item")
-          : "/sales/" + (bulk ? "stock" : "item");
-      await op.current.send(path, payload, "POST", purchase);
+          ? "/purchases/item"
+          : "/sales/item";
+      await op.current.send(path, payload, "POST", true);
       done();
     } catch (e) {
       setError(e);
@@ -1259,9 +1245,9 @@ function TradeForm({
           <section className="line-item" key={i}>
             <div className="section-title">
               <h3>
-                {t(bulk ? "Details" : "Items")} {bulk ? "" : i + 1}
+                {t(customerBulk ? "Details" : "Items")} {customerBulk ? "" : i + 1}
               </h3>
-              {!bulk && lines.length > 1 && (
+              {!customerBulk && lines.length > 1 && (
                 <button
                   type="button"
                   className="ghost danger"
@@ -1289,16 +1275,6 @@ function TradeForm({
                 </output>
               </div>
             )}
-            {kind === "bulkSale" && (
-              <ReadOnlyGoldPrice
-                price={gramPrice(
-                  pricedQuote,
-                  pricing.data?.purities.find(
-                    (p) => String(p.id) === String(v.gold_purity_id),
-                  ),
-                )}
-              />
-            )}
             {kind === "customerSale" && v.inventory_item_id && (
               <SaleItemCost
                 itemId={String(v.inventory_item_id)}
@@ -1322,7 +1298,7 @@ function TradeForm({
             )}
           </section>
         ))}
-        {!bulk && (
+        {!customerBulk && (
           <button
             type="button"
             className="secondary"
@@ -1542,9 +1518,7 @@ export function Trades({ purchase = false }: { purchase?: boolean }) {
   const workspace = useWorkspace();
   const { t } = useLanguage();
   const can = useCan();
-  const [action, setAction] = useState<
-    "itemPurchase" | "customerBulkPurchase" | "customerSale" | "bulkSale"
-  >();
+  const [action, setAction] = useState<TradeKind>();
   const [selected, setSelected] = useState<Row>();
   const [correction, setCorrection] = useState<{ row: Row; void: boolean }>();
   const [loc, setLoc] = useState("");
@@ -1574,14 +1548,6 @@ export function Trades({ purchase = false }: { purchase?: boolean }) {
               </button>
             )}
             {!purchase && can.cashier && <ServiceSaleButton />}
-            {!purchase && workspace === "factory" && can.admin && (
-              <button
-                className="secondary"
-                onClick={() => setAction("bulkSale")}
-              >
-                {t("Supplier bulk sale")}
-              </button>
-            )}
           </div>
         }
       />
@@ -1682,9 +1648,7 @@ export function Trades({ purchase = false }: { purchase?: boolean }) {
               ? "Customer bulk purchase"
               : action === "itemPurchase"
                 ? "Item purchase"
-                : action === "customerSale"
-                  ? "Customer sale"
-                  : "Supplier bulk sale"
+                : "Customer sale"
           }
           close={() => setAction(undefined)}
         >

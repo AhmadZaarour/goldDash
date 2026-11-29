@@ -183,10 +183,21 @@ test("admins correct expense records and service payments from their source scre
   const expenseRow = page.getByRole("row").filter({ hasText: "Packaging" });
   await expenseRow.getByRole("button", { name: "Edit", exact: true }).click();
   const cashEdit = page.getByRole("dialog", { name: "Edit cash outflow" });
-  await cashEdit
-    .getByLabel("Description", { exact: true })
-    .fill("Packaging supplies");
-  await cashEdit.getByRole("button", { name: "Save", exact: true }).click();
+  const description = cashEdit.getByLabel("Description", { exact: true });
+  const saveExpense = cashEdit.getByRole("button", {
+    name: "Save",
+    exact: true,
+  });
+  await description.fill("");
+  await saveExpense.click();
+  await expect(description).toBeFocused();
+  expect(
+    await description.evaluate(
+      (field: HTMLTextAreaElement) => field.validity.valueMissing,
+    ),
+  ).toBe(true);
+  await description.fill("Packaging supplies");
+  await saveExpense.click();
   await expect(expenseRow).toContainText("Packaging supplies");
   await expenseRow.getByRole("button", { name: "Delete", exact: true }).click();
   await page

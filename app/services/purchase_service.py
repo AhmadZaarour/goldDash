@@ -250,13 +250,6 @@ async def get_purchase(
     )
 
 
-async def get_purchases(
-    db: AsyncSession,
-) -> list[Purchase]:
-    result = await db.scalars(select(Purchase).order_by(Purchase.id))
-    return list(result.all())
-
-
 async def get_purchase_items(
     db: AsyncSession,
     purchase_id: int,

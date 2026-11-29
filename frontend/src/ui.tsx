@@ -270,6 +270,7 @@ export function Fields({
             <textarea
               aria-label={t(f.label)}
               maxLength={f.maxLength ?? 200}
+              required={f.required}
               value={String(values[f.key] ?? "")}
               onChange={(e) => set({ ...values, [f.key]: e.target.value })}
             />

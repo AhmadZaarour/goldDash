@@ -21,7 +21,7 @@ pytestmark = pytest.mark.asyncio(loop_scope="session")
 
 async def test_blank_database_upgrade_downgrade_and_replay():
     name = f"goldshop_migration_test_{uuid4().hex[:12]}"
-    url = make_url(settings.test_database_url)
+    url = make_url(settings.test_database_url).difference_update_query(("database",))
     admin_url = url.set(drivername="postgresql", database="postgres").render_as_string(
         hide_password=False
     )
@@ -177,7 +177,7 @@ async def test_blank_database_upgrade_downgrade_and_replay():
 
 async def test_service_migration_preserves_estimates_and_original_statuses():
     name = f"goldshop_migration_test_{uuid4().hex[:12]}"
-    url = make_url(settings.test_database_url)
+    url = make_url(settings.test_database_url).difference_update_query(("database",))
     admin_url = url.set(drivername="postgresql", database="postgres").render_as_string(
         hide_password=False
     )
@@ -261,7 +261,7 @@ async def test_service_migration_preserves_estimates_and_original_statuses():
 
 async def test_factory_weight_cutover_preserves_existing_piece_gold_and_cost():
     name = f"goldshop_migration_test_{uuid4().hex[:12]}"
-    url = make_url(settings.test_database_url)
+    url = make_url(settings.test_database_url).difference_update_query(("database",))
     admin_url = url.set(drivername="postgresql", database="postgres").render_as_string(
         hide_password=False
     )

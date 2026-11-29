@@ -8,9 +8,9 @@ from app.core.dependencies import CurrentUser
 from app.models.inventoryItem import InventoryItem
 from app.schemas.inventory import InventoryItemResponse
 from app.services.item_photos_service import (
+    read_item_photo_service,
     stage_photo_service,
     upload_photo_service,
-    read_item_photo_service,
 )
 
 router = APIRouter(tags=["Item photos"])
@@ -20,8 +20,10 @@ async def stage_photo(request: Request, db: Database, user: CashierUser) -> dict
     return await stage_photo_service(request, db, user)
 
 @router.post("/inventory/items/{item_id}/photo", response_model=InventoryItemResponse)
-async def upload_photo(item_id: int, request: Request, db: Database, user: CashierUser) -> InventoryItem:
-    return await upload_photo_service(item_id, request, db, user)
+async def upload_photo(
+    item_id: int, request: Request, db: Database, _user: CashierUser
+) -> InventoryItem:
+    return await upload_photo_service(item_id, request, db)
 
 
 @router.get("/media/items/{filename}", name="read_item_photo")

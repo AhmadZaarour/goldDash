@@ -1,9 +1,17 @@
+import asyncio
+from decimal import Decimal
 from uuid import uuid4
 
 import pytest
-from httpx import AsyncClient
+from httpx import ASGITransport, AsyncClient, ReadError, Request
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.main import app
+from app.models.cashLedger import CashEntry
+from app.models.inventoryItem import InventoryItem
+from app.models.saleItem import SaleItem
+from app.models.sales import Sale
 from tests.api.test_auth import (
     login_user,
 )
@@ -82,6 +90,74 @@ async def test_create_sale(
     data = response.json()
     assert data["invoice_number"] == payload["invoice_number"]
     assert data["notes"] == payload["notes"]
+
+
+async def test_customer_sale_replays_after_lost_response(
+    client, test_session_factory, purchase_market_quote
+):
+    purchase, _, inventory = await test_create_purchase(client, test_session_factory)
+    item_id = inventory.json()["id"]
+    payload = sale_payload(purchase.json()["created_by"], purchase.json()["location_id"], item_id)
+    headers = {"Idempotency-Key": "customer-sale-retry"}
+    original_response = None
+
+    class DropResponse(ASGITransport):
+        async def handle_async_request(self, request: Request):
+            nonlocal original_response
+            response = await super().handle_async_request(request)
+            await response.aread()
+            assert response.status_code == 201, response.text
+            original_response = response.json()
+            await response.aclose()
+            raise ReadError("Response lost", request=request)
+
+    async with AsyncClient(
+        transport=DropResponse(app=app), base_url="http://test", headers=client.headers
+    ) as interrupted:
+        with pytest.raises(ReadError, match="Response lost"):
+            await interrupted.post("/api/v1/sales/item", json=payload, headers=headers)
+
+    purchase_market_quote["stale"] = True
+    replay = await client.post("/api/v1/sales/item", json=payload, headers=headers)
+    assert replay.status_code == 201, replay.text
+    assert replay.json() == original_response
+    sale_id = replay.json()["id"]
+
+    payload["items"][0]["sell_price"] = 201
+    changed = await client.post("/api/v1/sales/item", json=payload, headers=headers)
+    assert changed.status_code == 409, changed.text
+    assert (
+        changed.json()["detail"] == "Idempotency-Key was already used with different request data"
+    )
+
+    async with test_session_factory() as db:
+        assert (await db.scalars(select(Sale.id))).all() == [sale_id]
+        assert (await db.scalars(select(SaleItem.inventory_item_id))).all() == [item_id]
+        assert (await db.get(InventoryItem, item_id)).status == "sold"
+        cash_entries = (await db.scalars(select(CashEntry))).all()
+        assert [(entry.sale_id, entry.amount_usd) for entry in cash_entries] == [
+            (sale_id, Decimal("200.90"))
+        ]
+
+
+async def test_customer_sale_reuses_key_after_rolled_back_checkout(client, test_session_factory):
+    purchase, _, inventory = await test_create_purchase(client, test_session_factory)
+    item_id = inventory.json()["id"]
+    payload = sale_payload(purchase.json()["created_by"], purchase.json()["location_id"], item_id)
+    headers = {"Idempotency-Key": "correct-sale"}
+
+    payload["items"][0]["inventory_item_id"] = 2_147_483_647
+    rejected = await client.post("/api/v1/sales/item", json=payload, headers=headers)
+    assert rejected.status_code == 409, rejected.text
+    assert rejected.json()["detail"] == "Inventory item 2147483647 does not exist"
+
+    payload["items"][0]["inventory_item_id"] = item_id
+    first, second = await asyncio.gather(
+        client.post("/api/v1/sales/item", json=payload, headers=headers),
+        client.post("/api/v1/sales/item", json=payload, headers=headers),
+    )
+    assert first.status_code == second.status_code == 201, (first.text, second.text)
+    assert first.json() == second.json()
 
 
 async def test_create_sale_stock(

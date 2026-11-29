@@ -167,6 +167,85 @@ async def test_cash_and_gold_transfers_are_paired_not_profit(client, test_sessio
     )
     assert rev.status_code == 201, rev.text
     assert Decimal((await overview(client, s, "factory"))["cash_usd"]) == 1000
+    reversal = await reverse(client, "showroom", f"history/{gold.json()['id']}")
+    assert reversal.status_code == 201, reversal.text
+    factory_gold = (await overview(client, s, "factory"))["bulk"][0]
+    showroom_gold = (await overview(client, s, "showroom"))["bulk"][0]
+    assert Decimal(factory_gold["cost_usd"]) == 5000
+    assert Decimal(showroom_gold["total_weight"]) == Decimal(showroom_gold["cost_usd"]) == 0
+
+
+@pytest.mark.parametrize("operation", ["gold_transfer", "capital_addition"])
+async def test_reversal_rejects_carrying_value_without_gold(
+    client, test_session_factory, operation
+):
+    s = await shop(test_session_factory)
+    location_id, purity_id = s["location"], s["purity"]
+    assert (await seed(client, s, "factory", "100", "10", "1000")).status_code == 201
+    if operation == "gold_transfer":
+        assert (await seed(client, s, "showroom", "100", "10", "200")).status_code == 201
+        receipt = await client.post(
+            "/api/v1/operations/gold-transfers",
+            json={
+                "location_id": location_id,
+                "to_unit": "factory",
+                "to_location_id": location_id,
+                "purity_id": purity_id,
+                "weight": "10",
+                "note": "Send gold to factory",
+            },
+            headers=header("showroom"),
+        )
+    else:
+        receipt = await client.post(
+            "/api/v1/operations/capital",
+            json={
+                "location_id": location_id,
+                "gold": [{"purity_id": purity_id, "weight": "10", "value_usd": "200"}],
+                "note": "Add gold capital",
+            },
+            headers=header("factory"),
+        )
+    assert receipt.status_code == 201, receipt.text
+    production = await client.post(
+        "/api/v1/operations/weight-production",
+        json={"location_id": location_id, "inputs": [{"purity_id": purity_id, "weight": "10"}]},
+        headers=header("factory"),
+    )
+    assert production.status_code == 201, production.text
+
+    before = (await overview(client, s, "factory"))["bulk"]
+    showroom = (await overview(client, s, "showroom"))["bulk"]
+    assert Decimal(before[0]["total_weight"]) == 10
+    assert Decimal(before[0]["cost_usd"]) == 600
+    reversal_path = f"history/{receipt.json()['id']}"
+    blocked = await reverse(client, "factory", reversal_path)
+    assert blocked.status_code == 409, blocked.text
+    assert (await overview(client, s, "factory"))["bulk"] == before
+    assert (await overview(client, s, "showroom"))["bulk"] == showroom
+
+    deposit = await client.post(
+        "/api/v1/operations/capital",
+        json={
+            "location_id": location_id,
+            "gold": [{"purity_id": purity_id, "weight": "1", "value_usd": "50"}],
+            "note": "Add another gram",
+        },
+        headers=header("factory"),
+    )
+    assert deposit.status_code == 201, deposit.text
+    after = (await overview(client, s, "factory"))["bulk"][0]
+    assert Decimal(after["total_weight"]) == 11
+    assert Decimal(after["cost_usd"]) == 650
+
+    # Once production restores the removed gold and value, the reversal can succeed.
+    restored = await reverse(client, "factory", f"production/{production.json()['id']}")
+    assert restored.status_code == 201, restored.text
+    completed = await reverse(client, "factory", reversal_path)
+    assert completed.status_code == 201, completed.text
+    final = (await overview(client, s, "factory"))["bulk"][0]
+    assert Decimal(final["total_weight"]) == 11
+    assert Decimal(final["cost_usd"]) == 1050
 
 
 async def test_production_internal_sale_customer_sale_and_payment(

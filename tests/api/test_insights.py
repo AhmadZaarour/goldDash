@@ -4,6 +4,7 @@ from decimal import Decimal
 import pytest
 from sqlalchemy import select
 
+from app.api.v1 import insights as insights_api
 from app.core.config import settings
 from app.models import Purchase, PurchaseItem, Sale, SaleItem
 from app.models.cashLedger import CashEntry
@@ -188,10 +189,18 @@ async def test_calendar_timezone_boundaries_and_invalid_month(
     april = (await client.get(URL, params={"month": "2026-04"})).json()
     assert april["timezone"] == "Asia/Beirut"
     assert Decimal(april["net_profit_usd"]) == Decimal("29.50")
-    assert (
-        Decimal((await client.get(URL, params={"month": "2026-05"})).json()["net_profit_usd"])
-        == -10
-    )
+    may = (await client.get(URL, params={"month": "2026-05"})).json()
+    assert Decimal(may["net_profit_usd"]) == -10
+
+    class FixedDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 4, 30, 21, tzinfo=UTC).astimezone(tz)
+
+    monkeypatch.setattr(insights_api, "datetime", FixedDateTime)
+    current = await client.get(URL)
+    assert current.status_code == 200
+    assert current.json() == may
     assert (
         Decimal((await client.get(URL, params={"month": "2026-12"})).json()["net_profit_usd"]) == 0
     )

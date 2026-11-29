@@ -57,15 +57,6 @@ async def create_location(
     return location
 
 
-async def get_locations(
-    db: AsyncSession,
-) -> list[Location]:
-
-    locations = await db.scalars(select(Location).order_by(Location.id))
-
-    return list(locations.all())
-
-
 async def get_location(
     db: AsyncSession,
     location_id: int,

@@ -30,16 +30,6 @@ async def create_customer(
 
     return customer
 
-async def get_customers(
-        db: AsyncSession,
-) -> list[Customer]:
-
-    customers = await db.scalars(
-        select(Customer).order_by(Customer.id)
-    )
-
-    return list(customers.all())
-
 async def get_customer(
         db: AsyncSession,
         customer_id: int,

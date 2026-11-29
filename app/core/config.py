@@ -11,7 +11,7 @@ class Settings(BaseSettings):
     app_version: str = "0.1.0"
     debug: bool = False
     app_environment: Literal["development", "test", "production"] = "development"
-    enable_dev_reset: bool = True
+    enable_dev_reset: bool = False
     report_timezone: str = "Asia/Beirut"
 
     @field_validator("report_timezone")
@@ -31,7 +31,7 @@ class Settings(BaseSettings):
     test_database_url: str | None = None
 
     redis_url: str = "redis://localhost:6379/0"
-    test_redis_url: str = "redis://localhost:6379/1"
+    test_redis_url: str | None = None
 
     algorithm: str = "HS256"
 

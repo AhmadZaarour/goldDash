@@ -9,6 +9,7 @@ from sqlalchemy.dialects.postgresql import insert
 from app.core.workspace import active_unit
 from app.models.goldPriceSettings import GoldPriceSettings
 from app.schemas.gold_price import PriceSettingsResponse
+from app.services.gold_conversion import GRAMS_PER_OUNCE
 
 
 async def price_settings(db):
@@ -51,7 +52,7 @@ def adjusted_quote(quote, adjustment):
     market = (
         Decimal(str(quote["ounce_usd"]))
         if "ounce_usd" in quote
-        else Decimal(quote["gram_24k_usd"]) * Decimal("31.1")
+        else Decimal(quote["gram_24k_usd"]) * GRAMS_PER_OUNCE
     )
     market = market.quantize(Decimal("0.000001"), rounding=ROUND_HALF_UP)
     applied = market + Decimal(adjustment)
@@ -61,7 +62,7 @@ def adjusted_quote(quote, adjustment):
             "Customer ounce adjustment produces a nonpositive gold price; "
             "update the workspace price settings",
         )
-    gram = applied / Decimal("31.1")
+    gram = applied / GRAMS_PER_OUNCE
     return {
         **quote,
         "market_ounce_usd": str(market),

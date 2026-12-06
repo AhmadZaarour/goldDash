@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { api, login, navigate } from "./helpers";
 
 const quote = (fetchedAt: string, stale = false) => ({
@@ -105,10 +105,31 @@ test("a stale Factory supplier quote is labelled without posting a client rate",
   expect(submitted).not.toHaveProperty("gold_price_usd");
 });
 
+function cashSummaryResponse(page: Page, location: string) {
+  return page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return (
+      response.request().method() === "GET" &&
+      url.pathname === "/api/v1/cash/summary" &&
+      url.searchParams.get("location_id") === location
+    );
+  });
+}
+
+async function openCashDrawer(page: Page) {
+  await navigate(page, "Cash drawer");
+  await expect(
+    page.getByRole("heading", { name: "Cash drawer", exact: true }),
+  ).toBeVisible();
+}
+
 test("cash summaries distinguish unavailable data from a genuine zero", async ({
   page,
 }) => {
   await api(page);
+  await page.route("**/api/v1/locations/default", (route) =>
+    route.fulfill({ json: { location_id: 1 } }),
+  );
   await page.route("**/api/v1/locations?**", (route) =>
     route.fulfill({
       json: [
@@ -128,29 +149,68 @@ test("cash summaries distinguish unavailable data from a genuine zero", async ({
         })
       : route.fulfill({ json: { net_usd: "0.00" } });
   });
-  await login(page);
+  const [overviewUnavailable] = await Promise.all([
+    cashSummaryResponse(page, "1"),
+    login(page),
+  ]);
+  expect(overviewUnavailable.status()).toBe(503);
   const current = page.locator(".stat").filter({ hasText: "Current location" });
   const overviewLocation = current.getByLabel("Location", { exact: true });
-  await overviewLocation.selectOption("1");
+  await expect(overviewLocation).toHaveValue("1");
   await expect(page.getByRole("alert")).toContainText(
     "Cash temporarily unavailable",
   );
   await expect(current.locator("strong")).toHaveText("—");
-  await overviewLocation.selectOption("2");
+  const [overviewZero] = await Promise.all([
+    cashSummaryResponse(page, "2"),
+    overviewLocation.selectOption("2"),
+  ]);
+  expect(overviewZero.status()).toBe(200);
   await expect(current.locator("strong")).toHaveText("$0.00");
 
-  await navigate(page, "Cash drawer");
+  const [cashUnavailable] = await Promise.all([
+    cashSummaryResponse(page, "1"),
+    openCashDrawer(page),
+  ]);
+  expect(cashUnavailable.status()).toBe(503);
   const cashLocation = page
     .locator(".filters")
     .getByLabel("Location", { exact: true });
   const net = page.locator(".stat").filter({ hasText: "Net movement" });
-  await cashLocation.selectOption("1");
+  await expect(cashLocation).toHaveValue("1");
   await expect(page.getByRole("alert")).toContainText(
     "Cash temporarily unavailable",
   );
   await expect(net.locator("strong")).toHaveText("—");
-  await cashLocation.selectOption("2");
+  const [cashZero] = await Promise.all([
+    cashSummaryResponse(page, "2"),
+    cashLocation.selectOption("2"),
+  ]);
+  expect(cashZero.status()).toBe(200);
   await expect(net.locator("strong")).toHaveText("$0.00");
+});
+
+test("the first Cash drawer location selection loads its summary", async ({
+  page,
+}) => {
+  await api(page);
+  await login(page);
+  await openCashDrawer(page);
+
+  const cashLocation = page
+    .locator(".filters")
+    .getByLabel("Location", { exact: true });
+  await expect(cashLocation).toHaveValue("");
+  const [response] = await Promise.all([
+    cashSummaryResponse(page, "1"),
+    cashLocation.selectOption("1"),
+  ]);
+
+  expect(response.status()).toBe(200);
+  await expect(cashLocation).toHaveValue("1");
+  await expect(
+    page.locator(".stat").filter({ hasText: "Net movement" }).locator("strong"),
+  ).toHaveText("$125.00");
 });
 
 test("the open Overview rolls over the current report and keeps a manual month", async ({

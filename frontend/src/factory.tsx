@@ -1170,11 +1170,7 @@ function ShowroomReceiptSaved({
         </ul>
       )}
       <footer>
-        {items.length > 0 && (
-          <InventoryLabelPrinter
-            items={items.map((item) => ({ barcode: item.barcode }))}
-          />
-        )}
+        {items.length > 0 && <InventoryLabelPrinter items={items} />}
         {(pieces.isError || missing) && (
           <button
             type="button"

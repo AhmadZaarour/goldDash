@@ -8,7 +8,7 @@ function CameraScanner({
   onRead,
   allowInventoryQr,
 }: {
-  onRead: (barcode: string) => void;
+  onRead: (barcode: string, isItf: boolean) => void;
   allowInventoryQr: boolean;
 }) {
   const { t } = useLanguage();
@@ -63,7 +63,7 @@ function CameraScanner({
           signal: controller.signal,
           deviceId,
           allowInventoryQr,
-          onRead: (barcode) => onReadRef.current(barcode),
+          onRead: (barcode, isItf) => onReadRef.current(barcode, isItf),
           onInvalid: () => setInvalid(true),
           onInterrupted: () => {
             controller.abort();
@@ -170,7 +170,7 @@ export function BarcodeScanButton({
   disabled = false,
   allowInventoryQr = false,
 }: {
-  onScan: (barcode: string) => void;
+  onScan: (barcode: string, isItf: boolean) => void;
   disabled?: boolean;
   allowInventoryQr?: boolean;
 }) {
@@ -191,9 +191,9 @@ export function BarcodeScanButton({
         <Modal title="Scan barcode" close={() => setOpen(false)}>
           <CameraScanner
             allowInventoryQr={allowInventoryQr}
-            onRead={(barcode) => {
+            onRead={(barcode, isItf) => {
               setOpen(false);
-              onScan(barcode);
+              onScan(barcode, isItf);
             }}
           />
         </Modal>

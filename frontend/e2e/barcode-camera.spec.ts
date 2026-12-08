@@ -115,6 +115,64 @@ test("the K3 linear label finds its saved inventory piece in a sale", async ({
   expect(lookups).toEqual([code]);
 });
 
+for (const scenario of ["available", "other location", "ambiguous"] as const) {
+  test(`the six-digit inventory label resolves safely when ${scenario}`, async ({
+    page,
+  }) => {
+    const label = "000017";
+    await api(page);
+    await camera(page, label, null, { inventoryLabel: label });
+    let detailReads = 0;
+    await page.route("**/api/v1/inventory/items/1", (route) => {
+      detailReads++;
+      expect(route.request().headers()["x-business-unit"]).toBe("showroom");
+      return route.fulfill({
+        json: {
+          id: 1,
+          barcode: "GI01ABCD89",
+          status: "in_stock",
+          location_id: scenario === "other location" ? 2 : 1,
+        },
+      });
+    });
+    await page.route("**/api/v1/inventory/items?**", (route) => {
+      const barcode = new URL(route.request().url()).searchParams.get(
+        "barcode",
+      );
+      if (barcode !== label) return route.fallback();
+      return route.fulfill({
+        json:
+          scenario === "ambiguous"
+            ? [{ id: 2, barcode: label, status: "in_stock", location_id: 1 }]
+            : [],
+      });
+    });
+
+    const sale = await checkout(page);
+    await sale
+      .getByRole("button", { name: "Scan barcode", exact: true })
+      .click();
+    if (scenario === "available") {
+      await expect(
+        sale.getByText("Item added to the sale. Enter its final price.", {
+          exact: true,
+        }),
+      ).toBeVisible();
+      await expect(sale.getByLabel("Product", { exact: true })).toHaveValue(
+        "1",
+      );
+    } else {
+      const message =
+        scenario === "ambiguous"
+          ? "This label matches more than one piece."
+          : "The item was not found at this location.";
+      await expect(sale.getByRole("alert")).toContainText(message);
+      await expect(sale.getByLabel("Product", { exact: true })).toHaveValue("");
+    }
+    expect(detailReads).toBe(1);
+  });
+}
+
 test("permission errors can be retried and manual barcode entry stays usable", async ({
   page,
 }) => {

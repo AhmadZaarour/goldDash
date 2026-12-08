@@ -91,7 +91,7 @@ describe("barcode camera", () => {
     callback(result, undefined, controls);
     controller.abort();
     session.stop();
-    expect(onRead).toHaveBeenCalledExactlyOnceWith("GI123ABC");
+    expect(onRead).toHaveBeenCalledExactlyOnceWith("GI123ABC", false);
     expect(stopped).toHaveBeenCalledTimes(1);
     expect(controls.stop).toHaveBeenCalledTimes(1);
   });

@@ -1,13 +1,21 @@
-import { BarcodeFormat, BitArray, Code93Reader } from "@zxing/library";
+import {
+  BarcodeFormat,
+  BitArray,
+  Code93Reader,
+  ITFReader,
+} from "@zxing/library";
 import { describe, expect, it, vi } from "vitest";
 import {
   rasterizeInventoryLabel,
   renderInventoryLabel,
   validateInventoryLabelLayout,
+  inventoryLabelCode,
+  inventoryLabelId,
   type InventoryLabelLayout,
 } from "./inventory-label";
 
 const barcode = "GI0123ABXZ";
+const shortCode = "000017";
 const landscape: InventoryLabelLayout = {
   width: 26,
   height: 20,
@@ -53,6 +61,44 @@ describe("inventory label layouts", () => {
 });
 
 describe("inventory label raster", () => {
+  it("assigns six digits to supported IDs and retains the full code for higher IDs", () => {
+    expect(inventoryLabelCode({ id: 1, barcode })).toBe(shortCode);
+    expect(inventoryLabelCode({ id: 99_999, barcode })).toBe("999991");
+    expect(inventoryLabelCode({ id: 100_000, barcode })).toBe(barcode);
+    expect(inventoryLabelId(shortCode)).toBe(1);
+    expect(inventoryLabelId("000018")).toBeUndefined();
+    expect(inventoryLabelId("000000")).toBeUndefined();
+  });
+
+  it.each([landscape, portrait])(
+    "prints and decodes two-dot ITF labels on the $faceOrientation face",
+    async (layout) => {
+      const raster = await rasterizeInventoryLabel(shortCode, layout);
+      const [left, top, width, height] = raster.getEnclosingRectangle()!;
+      const horizontal = layout.faceOrientation === "landscape";
+      const scan = new BitArray(
+        horizontal ? raster.getWidth() : raster.getHeight(),
+      );
+      for (let position = 0; position < scan.getSize(); position++) {
+        const dark = horizontal
+          ? raster.get(position, top + height / 2)
+          : raster.get(left + width / 2, position);
+        if (dark) scan.set(position);
+      }
+      const start = horizontal ? left : top;
+      const inkWidth = horizontal ? width : height;
+      const end = start + inkWidth;
+      expect(inkWidth).toBe(113);
+      expect(scan.isRange(start, start + 2, true)).toBe(true);
+      expect(scan.get(start + 2)).toBe(false);
+      expect(scan.isRange(start - 20, start, false)).toBe(true);
+      expect(scan.isRange(end, end + 20, false)).toBe(true);
+      const decoded = new ITFReader().decodeRow(0, scan);
+      expect(decoded.getBarcodeFormat()).toBe(BarcodeFormat.ITF);
+      expect(decoded.getText()).toBe(shortCode);
+    },
+  );
+
   it("keeps the symbol and quiet zone inside the 80 mm printhead", async () => {
     const wide = { ...landscape, width: 82, faceLeft: 60 };
     expect(validateInventoryLabelLayout(wide)).toBe(true);

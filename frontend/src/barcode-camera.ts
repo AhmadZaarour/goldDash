@@ -31,7 +31,7 @@ export async function startBarcodeCamera(
     signal: AbortSignal;
     deviceId?: string;
     allowInventoryQr?: boolean;
-    onRead: (barcode: string) => void;
+    onRead: (barcode: string, isItf: boolean) => void;
     onInvalid: () => void;
     onInterrupted: () => void;
   },
@@ -107,9 +107,10 @@ export async function startBarcodeCamera(
         if (result) {
           const value = result.getText();
           const code = normalizeBarcode(value);
+          const format = result.getBarcodeFormat();
           if (
             !code ||
-            (result.getBarcodeFormat() === BarcodeFormat.QR_CODE &&
+            (format === BarcodeFormat.QR_CODE &&
               (!options.allowInventoryQr ||
                 !isGeneratedInventoryBarcode(value)))
           ) {
@@ -117,7 +118,7 @@ export async function startBarcodeCamera(
             return;
           }
           stop();
-          options.onRead(code);
+          options.onRead(code, format === BarcodeFormat.ITF);
         } else if (
           error &&
           !(

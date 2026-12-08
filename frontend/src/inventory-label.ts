@@ -2,12 +2,44 @@ import { isGeneratedInventoryBarcode } from "./barcode-camera";
 
 const DOTS_PER_MM = 8;
 const PRINTHEAD_WIDTH_MM = 80;
-const QUIET_ZONE_DOTS = 10;
-// Code 93 uses nine dots for each of the 10 characters, guards and checksums,
-// followed by a termination bar. One dot per module fits the 20 mm face.
-const BARCODE_INK_DOTS = (10 + 4) * 9 + 1;
-const BARCODE_WIDTH_DOTS = BARCODE_INK_DOTS + 2 * QUIET_ZONE_DOTS;
+const MAX_SHORT_LABEL_ID = 99_999;
+const QUIET_ZONE_MODULES = 10;
+const SHORT_NARROW_DOTS = 2;
+const SHORT_WIDE_DOTS = 5;
+// Each ITF digit pair has four wide and six narrow runs. Its guards add
+// one wide and six narrow runs. Code 93 is the fallback for higher IDs.
+const SHORT_INK_DOTS = 13 * SHORT_WIDE_DOTS + 24 * SHORT_NARROW_DOTS;
+const LONG_INK_DOTS = (10 + 4) * 9 + 1;
 const BAR_HEIGHT_DOTS = 6 * DOTS_PER_MM;
+
+function shortLabel(id: number): string {
+  const digits = String(id).padStart(5, "0");
+  const sum = Array.from(digits).reduce(
+    (total, digit, index) => total + Number(digit) * (index % 2 === 0 ? 3 : 1),
+    0,
+  );
+  return digits + ((10 - (sum % 10)) % 10);
+}
+
+export function inventoryLabelId(code: string): number | undefined {
+  if (!/^[0-9]{6}$/.test(code)) return;
+  const id = Number(code.slice(0, 5));
+  if (id > 0 && shortLabel(id) === code) return id;
+}
+
+export function inventoryLabelCode({
+  id,
+  barcode,
+}: {
+  id: number;
+  barcode?: unknown;
+}) {
+  if (typeof barcode !== "string" || !isGeneratedInventoryBarcode(barcode))
+    return;
+  return Number.isInteger(id) && id > 0 && id <= MAX_SHORT_LABEL_ID
+    ? shortLabel(id)
+    : barcode;
+}
 
 export type InventoryLabelLayout = {
   width: number;
@@ -21,11 +53,14 @@ function faceSize(orientation: InventoryLabelLayout["faceOrientation"]) {
   return orientation === "landscape" ? [20, 10] : [10, 20];
 }
 
-function barcodeBounds(layout: InventoryLabelLayout) {
+function barcodeBounds(
+  layout: InventoryLabelLayout,
+  symbolWidth = SHORT_INK_DOTS + 2 * QUIET_ZONE_MODULES * SHORT_NARROW_DOTS,
+) {
   const [faceWidth, faceHeight] = faceSize(layout.faceOrientation);
   const landscape = layout.faceOrientation === "landscape";
-  const width = landscape ? BARCODE_WIDTH_DOTS : BAR_HEIGHT_DOTS;
-  const height = landscape ? BAR_HEIGHT_DOTS : BARCODE_WIDTH_DOTS;
+  const width = landscape ? symbolWidth : BAR_HEIGHT_DOTS;
+  const height = landscape ? BAR_HEIGHT_DOTS : symbolWidth;
   return {
     width,
     left:
@@ -66,7 +101,8 @@ export async function rasterizeInventoryLabel(
   barcode: string,
   layout: InventoryLabelLayout,
 ) {
-  if (!isGeneratedInventoryBarcode(barcode)) {
+  const short = inventoryLabelId(barcode) !== undefined;
+  if (!short && !isGeneratedInventoryBarcode(barcode)) {
     throw new Error("Only generated inventory barcodes can be printed.");
   }
   if (!validateInventoryLabelLayout(layout)) {
@@ -77,20 +113,27 @@ export async function rasterizeInventoryLabel(
     import("@zxing/library"),
   ]);
   const generated: { encodings?: { data: string }[] } = {};
-  JsBarcode(generated, barcode, { format: "CODE93" });
-  const bars = generated.encodings?.[0]?.data;
-  if (bars?.length !== BARCODE_INK_DOTS) {
+  JsBarcode(generated, barcode, { format: short ? "ITF" : "CODE93" });
+  let bars = generated.encodings?.[0]?.data;
+  if (short && bars) {
+    // Map the encoder's narrow and wide runs to two and five printer dots.
+    bars = bars.replace(/1+|0+/g, (run) =>
+      run[0].repeat(run.length === 1 ? SHORT_NARROW_DOTS : SHORT_WIDE_DOTS),
+    );
+  }
+  if (bars?.length !== (short ? SHORT_INK_DOTS : LONG_INK_DOTS)) {
     throw new Error("The barcode does not fit the printable face.");
   }
   const width = Math.round(
     Math.min(layout.width, PRINTHEAD_WIDTH_MM) * DOTS_PER_MM,
   );
   const height = Math.round(layout.height * DOTS_PER_MM);
-  const { left, top } = barcodeBounds(layout);
+  const margin = QUIET_ZONE_MODULES * (short ? SHORT_NARROW_DOTS : 1);
+  const { left, top } = barcodeBounds(layout, bars.length + 2 * margin);
   const raster = new BitMatrix(width, height);
   for (let index = 0; index < bars.length; index++) {
     if (bars[index] !== "1") continue;
-    const position = QUIET_ZONE_DOTS + index;
+    const position = margin + index;
     if (layout.faceOrientation === "landscape") {
       raster.setRegion(left + position, top, 1, BAR_HEIGHT_DOTS);
     } else {

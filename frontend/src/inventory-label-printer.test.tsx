@@ -59,9 +59,9 @@ afterEach(() => {
 });
 
 describe("InventoryLabelPrinter", () => {
-  it("validates setup, connects, and prints the unchanged code only on request", async () => {
+  it("validates setup, connects, and prints the short code only on request", async () => {
     const user = userEvent.setup();
-    render(<InventoryLabelPrinter items={[{ barcode }]} />);
+    render(<InventoryLabelPrinter items={[{ id: 1, barcode }]} />);
     const printButton = () =>
       screen.getByRole("button", { name: "Print label" });
     await user.click(printButton());
@@ -133,7 +133,7 @@ describe("InventoryLabelPrinter", () => {
       "Labels printed.",
     );
     expect(transport.printInventoryLabels).toHaveBeenCalledExactlyOnceWith(
-      [barcode],
+      ["000017"],
       settings,
       expect.any(Function),
     );
@@ -142,7 +142,7 @@ describe("InventoryLabelPrinter", () => {
   it("disables printing without browser Bluetooth support", async () => {
     Reflect.deleteProperty(navigator, "bluetooth");
     const user = userEvent.setup();
-    render(<InventoryLabelPrinter items={[{ barcode }]} />);
+    render(<InventoryLabelPrinter items={[{ id: 1, barcode }]} />);
     const print = screen.getByRole("button", { name: "Print label" });
     expect(print).toHaveProperty("disabled", true);
     await user.click(print);
@@ -178,7 +178,10 @@ describe("InventoryLabelPrinter", () => {
     const user = userEvent.setup();
     render(
       <InventoryLabelPrinter
-        items={[{ barcode }, { barcode: "GI5678JKMZ" }]}
+        items={[
+          { id: 1, barcode },
+          { id: 2, barcode: "GI5678JKMZ" },
+        ]}
       />,
     );
     const print = await screen.findByRole("button", { name: "Print labels" });
@@ -194,7 +197,9 @@ describe("InventoryLabelPrinter", () => {
 
   it("does not print a legacy barcode", async () => {
     const user = userEvent.setup();
-    render(<InventoryLabelPrinter items={[{ barcode: "legacy-ring" }]} />);
+    render(
+      <InventoryLabelPrinter items={[{ id: 1, barcode: "legacy-ring" }]} />,
+    );
     const print = screen.getByRole("button", { name: "Print label" });
     expect(print).toHaveProperty("disabled", true);
     await user.click(print);

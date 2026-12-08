@@ -144,6 +144,8 @@ const ar: Record<string, string> = {
     "أدخل باركوداً من حرف واحد إلى 50 حرفاً.",
   "This item is already in the sale.":
     "هذه القطعة موجودة بالفعل في عملية البيع.",
+  "This label matches more than one piece. Enter the full inventory barcode.":
+    "يطابق هذا الملصق أكثر من قطعة. أدخل باركود المخزون الكامل.",
   "Item added to the sale. Enter its final price.":
     "تمت إضافة القطعة إلى عملية البيع. أدخل سعرها النهائي.",
   "Service barcode": "باركود الصيانة",

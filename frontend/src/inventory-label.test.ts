@@ -1,10 +1,4 @@
-import {
-  BinaryBitmap,
-  DecodeHintType,
-  HybridBinarizer,
-  QRCodeReader,
-  RGBLuminanceSource,
-} from "@zxing/library";
+import { BarcodeFormat, BitArray, Code93Reader } from "@zxing/library";
 import { describe, expect, it, vi } from "vitest";
 import {
   rasterizeInventoryLabel,
@@ -59,42 +53,40 @@ describe("inventory label layouts", () => {
 });
 
 describe("inventory label raster", () => {
-  it("keeps the QR inside the 80 mm printhead even with 82 mm stock", async () => {
-    const wide = { ...portrait, width: 82, faceLeft: 71 };
+  it("keeps the symbol and quiet zone inside the 80 mm printhead", async () => {
+    const wide = { ...landscape, width: 82, faceLeft: 60 };
     expect(validateInventoryLabelLayout(wide)).toBe(true);
     const raster = await rasterizeInventoryLabel(barcode, wide);
     expect(raster.getWidth()).toBe(640);
-    expect(validateInventoryLabelLayout({ ...wide, faceLeft: 72 })).toBe(false);
+    expect(validateInventoryLabelLayout({ ...wide, faceLeft: 62 })).toBe(false);
   });
 
   it.each([
-    { layout: landscape, size: [208, 160], ink: [87, 51, 42, 42] },
-    { layout: portrait, size: [224, 312], ink: [71, 165, 42, 42] },
+    { layout: landscape, size: [208, 160], ink: [44, 48, 127, 48] },
+    { layout: portrait, size: [224, 312], ink: [68, 122, 48, 127] },
   ])(
-    "centers a decodable two-dot QR on the $layout.faceOrientation face",
+    "centers a decodable linear barcode on the $layout.faceOrientation face",
     async ({ layout, size, ink }) => {
       const raster = await rasterizeInventoryLabel(barcode, layout);
       const width = raster.getWidth();
       const height = raster.getHeight();
       expect([width, height]).toEqual(size);
       expect(Array.from(raster.getEnclosingRectangle() ?? [])).toEqual(ink);
-      const [left, top] = ink;
-      // The ink bounds leave four two-dot quiet modules inside the 58-dot QR.
-      expect(raster.get(left, top)).toBe(true);
-      expect(raster.get(left - 8, top - 8)).toBe(false);
-      expect(raster.get(left + 49, top + 49)).toBe(false);
-      const luminance = Uint8ClampedArray.from(
-        { length: width * height },
-        (_, index) =>
-          raster.get(index % width, Math.floor(index / width)) ? 0 : 255,
-      );
-      const bitmap = new BinaryBitmap(
-        new HybridBinarizer(new RGBLuminanceSource(luminance, width, height)),
-      );
-      const decoded = new QRCodeReader().decode(
-        bitmap,
-        new Map([[DecodeHintType.PURE_BARCODE, true]]),
-      );
+      const horizontal = layout.faceOrientation === "landscape";
+      const [left, top, inkWidth, inkHeight] = ink;
+      const scan = new BitArray(horizontal ? width : height);
+      for (let position = 0; position < scan.getSize(); position++) {
+        const dark = horizontal
+          ? raster.get(position, top + inkHeight / 2)
+          : raster.get(left + inkWidth / 2, position);
+        if (dark) scan.set(position);
+      }
+      const start = horizontal ? left : top;
+      const end = start + (horizontal ? inkWidth : inkHeight);
+      expect(scan.isRange(start - 10, start, false)).toBe(true);
+      expect(scan.isRange(end, end + 10, false)).toBe(true);
+      const decoded = new Code93Reader().decodeRow(0, scan);
+      expect(decoded.getBarcodeFormat()).toBe(BarcodeFormat.CODE_93);
       expect(decoded.getText()).toBe(barcode);
     },
   );
@@ -124,7 +116,7 @@ describe("inventory label raster", () => {
       expect([canvas.width, canvas.height]).toEqual([208, 160]);
       expect(getContext).toHaveBeenCalledWith("2d", { alpha: false });
       expect(fills[0]).toEqual(["#fff", 0, 0, 208, 160]);
-      expect(fills[1]).toEqual(["#000", 87, 51, 1, 1]);
+      expect(fills[1]).toEqual(["#000", 44, 48, 1, 1]);
       expect(
         fills
           .slice(1)

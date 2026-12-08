@@ -32,7 +32,7 @@ function readSettings(): InventoryPrinterSettings | undefined {
 const initialSettings: InventoryPrinterSettings = {
   width: 48,
   height: 30,
-  // Center the first-run QR near the barcode in the shop's NiimBlue preview.
+  // Center the first-run barcode near the shop's NiimBlue preview placement.
   faceLeft: 1,
   faceTop: 2.5,
   faceOrientation: "landscape",
@@ -189,7 +189,7 @@ export function InventoryLabelPrinter({
       </div>
       {!printable && (
         <p className="muted">
-          {t("Only generated inventory barcodes can be printed as QR labels.")}
+          {t("Only generated inventory barcodes can be printed.")}
         </p>
       )}
       {printable && !supported && (

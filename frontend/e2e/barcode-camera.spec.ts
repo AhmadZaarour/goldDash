@@ -66,7 +66,7 @@ test("a sale accepts a GoldDash inventory QR and ignores a URL QR", async ({
   await api(page);
   const code = "GI01ABCD89";
   const url = "https://example.com/tag";
-  await camera(page, url, null, [url, code]);
+  await camera(page, url, null, { qr: [url, code] });
   const lookups: string[] = [];
   await page.route("**/api/v1/inventory/items?**", async (route) => {
     const barcode = new URL(route.request().url()).searchParams.get("barcode");
@@ -82,6 +82,31 @@ test("a sale accepts a GoldDash inventory QR and ignores a URL QR", async ({
   expect(lookups).toEqual([]);
   await showBarcode(page, code);
   await expect(scanner(page)).toHaveCount(0);
+  await expect(
+    sale.getByText("Item added to the sale. Enter its final price.", {
+      exact: true,
+    }),
+  ).toBeVisible();
+  expect(lookups).toEqual([code]);
+});
+
+test("the K3 linear label finds its saved inventory piece in a sale", async ({
+  page,
+}) => {
+  await api(page);
+  const code = "GI01ABCD89";
+  await camera(page, code, null, { inventoryLabel: code });
+  const lookups: string[] = [];
+  await page.route("**/api/v1/inventory/items?**", (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    const barcode = params.get("barcode");
+    if (!barcode) return route.fallback();
+    lookups.push(barcode);
+    expect(params.get("location_id")).toBe("1");
+    return route.fulfill({ json: [{ id: 1, barcode: code }] });
+  });
+  const sale = await checkout(page);
+  await sale.getByRole("button", { name: "Scan barcode", exact: true }).click();
   await expect(
     sale.getByText("Item added to the sale. Enter its final price.", {
       exact: true,

@@ -223,8 +223,8 @@ locally. Camera frames are not uploaded or saved. Scanned values retain their ca
 and internal characters; empty, control-character and over-50-character values are
 rejected.
 
-Browser tests supply real generated Code 128 and QR frames through a simulated camera;
-they exercise the actual decoder, lookup, repeated scans and camera controls on
+Browser tests supply Code 128, Code 93, and QR frames through a simulated camera.
+They exercise the actual decoder, lookup, repeated scans and camera controls on
 desktop and mobile Chromium. Before deployment, test focus, lighting, permission
 prompts and printed label readability on the staff's actual phones and tablets.
 
@@ -232,14 +232,15 @@ prompts and printed label readability on the staff's actual phones and tablets.
 
 Open **Print label** after saving a showroom piece purchase or registering
 received factory pieces. Use **Reprint label** in **Inventory → Piece details**.
-The QR encodes the piece's saved inventory barcode as plain text. Customer Sale
-can scan it at the piece's location.
+The label prints the piece's saved inventory code as a linear Code 93 barcode.
+At 203 dpi, the symbol and its quiet zones fit the 20 mm side of the face.
+Customer Sale can scan it at the piece's location.
 
 The first-run setup uses the shop's 48 × 30 mm NiimBlue layout at 203 dpi.
 The 20 × 10 mm face is prefilled at 1 mm from the left and 2.5 mm from the
 top, estimated from the barcode in the preview. Check these offsets on the
 first printed tag. Match the paper type and density to the NiimBlue print
-dialog. GoldDash centers the QR on the face and saves the setup in the
+dialog. GoldDash centers the barcode on the face and saves the setup in the
 browser. Tap **Connect printer** and select the K3. While it stays connected,
 **Print label** sends the label with one tap. If a print stops, check the
 physical labels and reprint missing pieces from **Piece details**.

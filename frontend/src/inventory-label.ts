@@ -1,11 +1,13 @@
-import type { EncodeHintType as EncodeHint } from "@zxing/library";
 import { isGeneratedInventoryBarcode } from "./barcode-camera";
 
 const DOTS_PER_MM = 8;
 const PRINTHEAD_WIDTH_MM = 80;
-const QR_QUIET_ZONE_MODULES = 4;
-// A version 1 code has 21 modules. Two dots per module give a 7.25 mm square.
-const QR_SIZE_DOTS = (21 + 2 * QR_QUIET_ZONE_MODULES) * 2;
+const QUIET_ZONE_DOTS = 10;
+// Code 93 uses nine dots for each of the 10 characters, guards and checksums,
+// followed by a termination bar. One dot per module fits the 20 mm face.
+const BARCODE_INK_DOTS = (10 + 4) * 9 + 1;
+const BARCODE_WIDTH_DOTS = BARCODE_INK_DOTS + 2 * QUIET_ZONE_DOTS;
+const BAR_HEIGHT_DOTS = 6 * DOTS_PER_MM;
 
 export type InventoryLabelLayout = {
   width: number;
@@ -17,6 +19,22 @@ export type InventoryLabelLayout = {
 
 function faceSize(orientation: InventoryLabelLayout["faceOrientation"]) {
   return orientation === "landscape" ? [20, 10] : [10, 20];
+}
+
+function barcodeBounds(layout: InventoryLabelLayout) {
+  const [faceWidth, faceHeight] = faceSize(layout.faceOrientation);
+  const landscape = layout.faceOrientation === "landscape";
+  const width = landscape ? BARCODE_WIDTH_DOTS : BAR_HEIGHT_DOTS;
+  const height = landscape ? BAR_HEIGHT_DOTS : BARCODE_WIDTH_DOTS;
+  return {
+    width,
+    left:
+      Math.round(layout.faceLeft * DOTS_PER_MM) +
+      Math.floor((faceWidth * DOTS_PER_MM - width) / 2),
+    top:
+      Math.round(layout.faceTop * DOTS_PER_MM) +
+      Math.floor((faceHeight * DOTS_PER_MM - height) / 2),
+  };
 }
 
 export function validateInventoryLabelLayout(
@@ -36,13 +54,11 @@ export function validateInventoryLabelLayout(
     return false;
   }
   const [faceWidth, faceHeight] = faceSize(faceOrientation);
-  const qrRight =
-    Math.round(faceLeft * DOTS_PER_MM) +
-    (faceWidth * DOTS_PER_MM + QR_SIZE_DOTS) / 2;
+  const barcode = barcodeBounds(layout);
   return (
     faceLeft + faceWidth <= width &&
     faceTop + faceHeight <= height &&
-    qrRight <= PRINTHEAD_WIDTH_MM * DOTS_PER_MM
+    barcode.left + barcode.width <= PRINTHEAD_WIDTH_MM * DOTS_PER_MM
   );
 }
 
@@ -56,34 +72,29 @@ export async function rasterizeInventoryLabel(
   if (!validateInventoryLabelLayout(layout)) {
     throw new Error("The printable face must fit inside the label.");
   }
-  const { BarcodeFormat, BitMatrix, EncodeHintType, QRCodeWriter } =
-    await import("@zxing/library");
-  const qr = new QRCodeWriter().encode(
-    barcode,
-    BarcodeFormat.QR_CODE,
-    QR_SIZE_DOTS,
-    QR_SIZE_DOTS,
-    new Map<EncodeHint, string | number>([
-      [EncodeHintType.ERROR_CORRECTION, "M"],
-      [EncodeHintType.MARGIN, QR_QUIET_ZONE_MODULES],
-      [EncodeHintType.QR_VERSION, 1],
-    ]),
-  );
+  const [{ default: JsBarcode }, { BitMatrix }] = await Promise.all([
+    import("jsbarcode"),
+    import("@zxing/library"),
+  ]);
+  const generated: { encodings?: { data: string }[] } = {};
+  JsBarcode(generated, barcode, { format: "CODE93" });
+  const bars = generated.encodings?.[0]?.data;
+  if (bars?.length !== BARCODE_INK_DOTS) {
+    throw new Error("The barcode does not fit the printable face.");
+  }
   const width = Math.round(
     Math.min(layout.width, PRINTHEAD_WIDTH_MM) * DOTS_PER_MM,
   );
   const height = Math.round(layout.height * DOTS_PER_MM);
-  const [faceWidth, faceHeight] = faceSize(layout.faceOrientation);
-  const left =
-    Math.round(layout.faceLeft * DOTS_PER_MM) +
-    (faceWidth * DOTS_PER_MM - QR_SIZE_DOTS) / 2;
-  const top =
-    Math.round(layout.faceTop * DOTS_PER_MM) +
-    (faceHeight * DOTS_PER_MM - QR_SIZE_DOTS) / 2;
+  const { left, top } = barcodeBounds(layout);
   const raster = new BitMatrix(width, height);
-  for (let y = 0; y < QR_SIZE_DOTS; y++) {
-    for (let x = 0; x < QR_SIZE_DOTS; x++) {
-      if (qr.get(x, y)) raster.set(left + x, top + y);
+  for (let index = 0; index < bars.length; index++) {
+    if (bars[index] !== "1") continue;
+    const position = QUIET_ZONE_DOTS + index;
+    if (layout.faceOrientation === "landscape") {
+      raster.setRegion(left + position, top, 1, BAR_HEIGHT_DOTS);
+    } else {
+      raster.setRegion(left, top + position, BAR_HEIGHT_DOTS, 1);
     }
   }
   return raster;

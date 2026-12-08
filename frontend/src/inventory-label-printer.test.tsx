@@ -199,9 +199,7 @@ describe("InventoryLabelPrinter", () => {
     expect(print).toHaveProperty("disabled", true);
     await user.click(print);
     expect(
-      screen.getByText(
-        "Only generated inventory barcodes can be printed as QR labels.",
-      ),
+      screen.getByText("Only generated inventory barcodes can be printed."),
     ).toBeTruthy();
     expect(transport.connectPrinter).not.toHaveBeenCalled();
     expect(transport.printInventoryLabels).not.toHaveBeenCalled();

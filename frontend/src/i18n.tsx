@@ -186,8 +186,8 @@ const ar: Record<string, string> = {
   "Black mark labels": "ملصقات بعلامة سوداء",
   "Transparent labels": "ملصقات شفافة",
   "Print density": "كثافة الطباعة",
-  "Only generated inventory barcodes can be printed as QR labels.":
-    "تقتصر طباعة ملصقات QR على باركودات المخزون المولّدة تلقائياً.",
+  "Only generated inventory barcodes can be printed.":
+    "تقتصر الطباعة على باركودات المخزون المولّدة تلقائياً.",
   "The printer disconnected.": "انقطع الاتصال بالطابعة.",
   "Labels completed": "الملصقات المطبوعة",
 

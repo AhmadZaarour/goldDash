@@ -22,10 +22,32 @@ def test_runtime_does_not_require_a_test_database(monkeypatch):
 
 
 def test_database_pooling_defaults_on_and_can_be_disabled(monkeypatch):
+    monkeypatch.delenv("VERCEL", raising=False)
     monkeypatch.delenv("DATABASE_POOLING", raising=False)
     assert runtime_settings().database_pooling is True
     monkeypatch.setenv("DATABASE_POOLING", "false")
     assert runtime_settings().database_pooling is False
+
+
+def test_vercel_uses_private_blob_and_disables_process_pooling(monkeypatch):
+    monkeypatch.setenv("VERCEL", "1")
+    monkeypatch.delenv("ITEM_IMAGE_STORAGE", raising=False)
+    monkeypatch.delenv("DATABASE_POOLING", raising=False)
+    config = runtime_settings()
+    assert config.item_image_storage == "vercel_blob"
+    assert config.database_pooling is False
+
+    monkeypatch.setenv("ITEM_IMAGE_STORAGE", "local")
+    monkeypatch.setenv("DATABASE_POOLING", "true")
+    config = runtime_settings()
+    assert config.item_image_storage == "local"
+    assert config.database_pooling is True
+
+
+def test_local_image_storage_defaults_to_disk(monkeypatch):
+    monkeypatch.delenv("VERCEL", raising=False)
+    monkeypatch.delenv("ITEM_IMAGE_STORAGE", raising=False)
+    assert runtime_settings().item_image_storage == "local"
 
 
 def test_development_reset_requires_explicit_enablement(monkeypatch):

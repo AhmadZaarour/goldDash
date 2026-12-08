@@ -55,6 +55,8 @@ See [CI setup and reports](docs/ci.md) for activation and debugging.
 
 ## Deployment
 
+For the two-project test deployment, see [Vercel test deployment](docs/vercel-deployment.md).
+
 1. Use a managed/restricted PostgreSQL and Redis service or an equivalent private
    deployment. The provided Compose file is for development.
 2. Supply DATABASE_URL, REDIS_URL, a strong
@@ -74,16 +76,16 @@ See [CI setup and reports](docs/ci.md) for activation and debugging.
    atomic refresh-token rotation. Do not downgrade migrations against live
    accounting data without a reviewed recovery plan and backup.
 
-Printing, supplier invoice return documents, and bank workflows remain separate
-integrations. Shop cash expenses and withdrawals are supported. Item photos can
-use authenticated local uploads or an existing external image URL.
+Shop cash expenses and withdrawals are supported. Item photos can use
+authenticated uploads, backed by private Vercel Blob on Vercel or disk on a
+self-hosted server, or an existing external image URL.
 
 ## Frontend
 
 The bilingual English/Arabic React frontend is in [frontend](frontend/README.md).
-Start the API, then run `npm ci && npm run dev` in `frontend/`. Printer integration
-remains deferred. Phone photos use authenticated local storage; mount and back up
-`ITEM_IMAGE_DIR` before deployment.
+Start the API, then run `npm ci && npm run dev` in `frontend/`. The frontend guide
+covers NIIMBOT K3 labels and phone testing. For self-hosting, mount and back up
+`ITEM_IMAGE_DIR`.
 
 ## Development data reset
 

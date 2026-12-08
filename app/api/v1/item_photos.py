@@ -1,4 +1,4 @@
-"""Authenticated item photos persisted in local storage."""
+"""Authenticated item photos backed by local storage or private Vercel Blob."""
 
 from fastapi import APIRouter, Request, Response
 

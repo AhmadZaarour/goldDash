@@ -1,3 +1,4 @@
+import { BarcodeFormat } from "@zxing/library";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   cameraErrorMessage,
@@ -15,7 +16,9 @@ vi.mock("@zxing/browser", () => ({
 }));
 
 type ScanCallback = (
-  result: { getText: () => string } | undefined,
+  result:
+    | { getText: () => string; getBarcodeFormat: () => BarcodeFormat }
+    | undefined,
   error: Error | undefined,
   controls: { stop: () => void },
 ) => void;
@@ -80,8 +83,12 @@ describe("barcode camera", () => {
       audio: false,
       video: { facingMode: { ideal: "environment" } },
     });
-    callback({ getText: () => "GI123ABC" }, undefined, controls);
-    callback({ getText: () => "GI123ABC" }, undefined, controls);
+    const result = {
+      getText: () => "GI123ABC",
+      getBarcodeFormat: () => BarcodeFormat.CODE_128,
+    };
+    callback(result, undefined, controls);
+    callback(result, undefined, controls);
     controller.abort();
     session.stop();
     expect(onRead).toHaveBeenCalledExactlyOnceWith("GI123ABC");

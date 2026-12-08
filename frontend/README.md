@@ -46,7 +46,6 @@ as decimal strings; checkout calculations use decimal.js. Retryable operations
 retain their key after network errors within the current page session. For an
 uncertain sale, keep the form open and choose **Retry sale** to resend the
 original checkout. For a purchase or transfer, retry with the same details.
-No printer commands or print-specific label templates are included.
 
 ## Photos
 
@@ -217,15 +216,37 @@ when the page is backgrounded and when its screen is unmounted. Returning to a
 backgrounded scanner requires an explicit retry.
 
 Supported formats include Code 128, Code 39, Code 93, EAN-13/8, UPC-A/E and ITF.
+Customer sales also accept QR labels containing a generated showroom item barcode.
 The decoder is loaded on demand from the app's own assets and processes frames
 locally. Camera frames are not uploaded or saved. Scanned values retain their case
 and internal characters; empty, control-character and over-50-character values are
-rejected. Barcode printing and printer integration are separate work.
+rejected.
 
-Browser tests supply real generated Code 128 frames through a simulated camera;
+Browser tests supply real generated Code 128 and QR frames through a simulated camera;
 they exercise the actual decoder, lookup, repeated scans and camera controls on
 desktop and mobile Chromium. Before deployment, test focus, lighting, permission
 prompts and printed label readability on the staff's actual phones and tablets.
+
+## NIIMBOT K3 inventory labels
+
+Open **Print label** after saving a showroom piece purchase or registering
+received factory pieces. Use **Reprint label** in **Inventory → Piece details**.
+The QR encodes the piece's saved inventory barcode as plain text. Customer Sale
+can scan it at the piece's location.
+
+The first-run setup uses the shop's 48 × 30 mm NiimBlue layout at 203 dpi.
+The 20 × 10 mm face is prefilled at 1 mm from the left and 2.5 mm from the
+top, estimated from the barcode in the preview. Check these offsets on the
+first printed tag. Match the paper type and density to the NiimBlue print
+dialog. GoldDash centers the QR on the face and saves the setup in the
+browser. Tap **Connect printer** and select the K3. While it stays connected,
+**Print label** sends the label with one tap. If a print stops, check the
+physical labels and reprint missing pieces from **Piece details**.
+
+Use HTTPS on the phone. Android Chrome provides Web Bluetooth. On iPhone,
+Safari needs a Web Bluetooth bridge, such as [beacio](https://beacio.com/setup)
+on iOS 26.2 or later. Bluetooth and the tag layout should be verified with an
+actual print from GoldDash on each phone before using it for a batch.
 
 
 ## Customer buying and selling adjustments

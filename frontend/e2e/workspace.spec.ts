@@ -614,7 +614,10 @@ test("item purchase uses one invoice gold charge and offers camera upload", asyn
   await page
     .getByRole("button", { name: "Item purchase", exact: true })
     .click();
-  const dialog = page.getByRole("dialog");
+  const dialog = page.getByRole("dialog", {
+    name: "Item purchase",
+    exact: true,
+  });
   await expect(
     dialog.getByLabel("Gold charge (g)", { exact: true }),
   ).toHaveCount(0);

@@ -99,7 +99,17 @@ try {
   );
   await page.getByRole("button", { name: "Confirm", exact: true }).click();
   assert.equal((await purchaseResponse).status(), 201);
-  await page.getByRole("dialog").waitFor({ state: "detached" });
+  const purchaseSaved = page.getByRole("dialog", {
+    name: "Purchase saved",
+    exact: true,
+  });
+  await expect(
+    purchaseSaved.getByText(/^GI[0-9A-HJKMNP-TV-Z]{8}$/),
+  ).toBeVisible();
+  await purchaseSaved
+    .getByRole("button", { name: "Close", exact: true })
+    .click();
+  await purchaseSaved.waitFor({ state: "detached" });
   await nav("Inventory");
   await page.getByRole("button", { name: "View", exact: true }).click();
   await page

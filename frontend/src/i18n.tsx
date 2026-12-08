@@ -150,6 +150,47 @@ const ar: Record<string, string> = {
   "Find service": "البحث عن صيانة",
   "No service found. Choose New service to use this barcode.":
     "لم يتم العثور على صيانة. اختر صيانة جديدة لاستخدام هذا الباركود.",
+
+  "Purchase saved": "تم حفظ عملية الشراء",
+  "Showroom pieces registered": "تم تسجيل قطع صالة العرض",
+  "No inventory labels are available.": "لا توجد ملصقات مخزون متاحة للطباعة.",
+  "Print label": "طباعة الملصق",
+  "Print labels": "طباعة الملصقات",
+  "Reprint label": "إعادة طباعة الملصق",
+  "Printer settings": "إعدادات الطابعة",
+  "Connect printer": "الاتصال بالطابعة",
+  "Printer connected": "الطابعة متصلة",
+  "Connecting printer…": "جارٍ الاتصال بالطابعة…",
+  "Printing labels…": "جارٍ طباعة الملصقات…",
+  "Labels printed.": "تمت طباعة الملصقات.",
+  "Bluetooth printing requires HTTPS and a compatible browser.":
+    "تتطلب الطباعة عبر البلوتوث اتصال HTTPS ومتصفحاً متوافقاً.",
+  "This printer must be a NIIMBOT K3 or K3_W.":
+    "يجب استخدام طابعة NIIMBOT K3 أو K3_W.",
+  "The printer could not connect.": "تعذّر الاتصال بالطابعة.",
+  "Printing stopped. Check the printer before printing again.":
+    "توقفت الطباعة. تحقّق من الطابعة قبل إعادة الطباعة.",
+  "Reprint missing labels from Piece details.":
+    "أعد طباعة الملصقات الناقصة من تفاصيل القطعة.",
+  "The label must fit inside the full tag.":
+    "يجب أن يقع الملصق بالكامل داخل حدود البطاقة.",
+  "Full tag width (mm)": "عرض البطاقة بالكامل (مم)",
+  "Full tag height (mm)": "ارتفاع البطاقة بالكامل (مم)",
+  "Face left offset (mm)": "إزاحة وجه الطباعة من اليسار (مم)",
+  "Face top offset (mm)": "إزاحة وجه الطباعة من الأعلى (مم)",
+  "Face orientation": "اتجاه وجه الطباعة",
+  "Landscape (20 × 10 mm)": "أفقي (عرض 20 مم وارتفاع 10 مم)",
+  "Portrait (10 × 20 mm)": "عمودي (عرض 10 مم وارتفاع 20 مم)",
+  "Paper type": "نوع الورق",
+  "Gap labels": "ملصقات بفواصل",
+  "Black mark labels": "ملصقات بعلامة سوداء",
+  "Transparent labels": "ملصقات شفافة",
+  "Print density": "كثافة الطباعة",
+  "Only generated inventory barcodes can be printed as QR labels.":
+    "تقتصر طباعة ملصقات QR على باركودات المخزون المولّدة تلقائياً.",
+  "The printer disconnected.": "انقطع الاتصال بالطابعة.",
+  "Labels completed": "الملصقات المطبوعة",
+
   Workspace: "مساحة العمل",
   Factory: "المصنع",
   Showroom: "المعرض",

@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { BarcodeFormat, EncodeHintType, QRCodeWriter } from "@zxing/library";
 import codes from "./fixtures/code128.json" with { type: "json" };
 
 declare global {
@@ -16,9 +17,29 @@ export async function camera(
   page: Page,
   frame: string | null = null,
   fail: string | null = null,
+  qrValues: string[] = [],
 ) {
+  const writer = new QRCodeWriter();
+  const qrFrames = Object.fromEntries(
+    qrValues.map((value) => {
+      const matrix = writer.encode(
+        value,
+        BarcodeFormat.QR_CODE,
+        0,
+        0,
+        new Map([
+          [EncodeHintType.ERROR_CORRECTION, "M"],
+          [EncodeHintType.MARGIN, "4"],
+        ]),
+      );
+      const rows = Array.from({ length: matrix.getHeight() }, (_, y) =>
+        Array.from({ length: matrix.getWidth() }, (_, x) => matrix.get(x, y)),
+      );
+      return [value, rows];
+    }),
+  );
   await page.addInitScript(
-    ({ codes, frame, fail }) => {
+    ({ codes, qrFrames, frame, fail }) => {
       window.cameraTest = { frame, fail, requests: [], stopped: 0 };
       const devices = ["rear", "front"].map((id) => ({
         kind: "videoinput",
@@ -47,6 +68,25 @@ export async function camera(
             function draw() {
               context.fillStyle = "#fff";
               context.fillRect(0, 0, 1280, 720);
+              const qr = qrFrames[window.cameraTest.frame ?? ""];
+              if (qr) {
+                const size = 8;
+                const left = (1280 - qr[0].length * size) / 2;
+                const top = (720 - qr.length * size) / 2;
+                context.fillStyle = "#000";
+                qr.forEach((row, y) =>
+                  row.forEach((dark, x) => {
+                    if (dark)
+                      context.fillRect(
+                        left + x * size,
+                        top + y * size,
+                        size,
+                        size,
+                      );
+                  }),
+                );
+                return;
+              }
               const pattern =
                 codes[window.cameraTest.frame as keyof typeof codes];
               if (!pattern) return;
@@ -87,7 +127,7 @@ export async function camera(
         },
       });
     },
-    { codes, frame, fail },
+    { codes, qrFrames, frame, fail },
   );
 }
 

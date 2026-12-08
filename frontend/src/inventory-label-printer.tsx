@@ -1,7 +1,9 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { isGeneratedInventoryBarcode } from "./barcode-camera";
 import { useLanguage } from "./i18n";
-import { validateInventoryLabelLayout } from "./inventory-label";
+import {
+  inventoryLabelCode,
+  validateInventoryLabelLayout,
+} from "./inventory-label";
 import type { InventoryPrinterSettings } from "./inventory-label-bluetooth";
 
 type Transport = typeof import("./inventory-label-bluetooth");
@@ -51,7 +53,7 @@ export function InventoryLabelPrinter({
   items,
   label,
 }: {
-  items: Array<{ barcode?: unknown }>;
+  items: Array<{ id: number; barcode?: unknown }>;
   label?: string;
 }) {
   const { t } = useLanguage();
@@ -63,11 +65,10 @@ export function InventoryLabelPrinter({
   const [completed, setCompleted] = useState<number>();
   const [batchStopped, setBatchStopped] = useState(false);
   const supported = window.isSecureContext && "bluetooth" in navigator;
-  const barcodes = items.flatMap(({ barcode }) =>
-    typeof barcode === "string" && isGeneratedInventoryBarcode(barcode)
-      ? [barcode]
-      : [],
-  );
+  const barcodes = items.flatMap((item) => {
+    const labelCode = inventoryLabelCode(item);
+    return labelCode ? [labelCode] : [];
+  });
   const printable = items.length > 0 && barcodes.length === items.length;
   const { connected, busy } = useSyncExternalStore(
     transport?.subscribeToPrinter ?? noSubscription,

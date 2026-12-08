@@ -16,7 +16,11 @@ import { ShowroomReceipts } from "./factory";
 import { resizePhoto } from "./item-photo";
 import { ServiceSaleButton } from "./servicing";
 import { BarcodeScanButton } from "./barcode-scanner";
-import { normalizeBarcode } from "./barcode-camera";
+import {
+  isGeneratedInventoryBarcode,
+  normalizeBarcode,
+} from "./barcode-camera";
+import { inventoryLabelId } from "./inventory-label";
 import { InventoryLabelPrinter } from "./inventory-label-printer";
 import { ItemCostLabel, ReadOnlyGoldPrice, SaleItemCost } from "./item-cost";
 import { SupplierSettlement, type SupplierBalance } from "./settlement";
@@ -732,10 +736,7 @@ export function Inventory() {
           <ErrorBox error={photoError} />
           <footer>
             {can.cashier && (
-              <InventoryLabelPrinter
-                items={[{ barcode: item.barcode }]}
-                label="Reprint label"
-              />
+              <InventoryLabelPrinter items={[item]} label="Reprint label" />
             )}
             {(can.admin || can.cashier) && (
               <label className="button secondary">
@@ -1037,7 +1038,7 @@ function TradeForm({
             amount("discount", "Discount (USD)"),
             amount("sell_price", "Final price (USD)"),
           ];
-  async function addBarcode(value = scan) {
+  async function addBarcode(value = scan, allowShortLabel = true) {
     if (lookupRequest.current) return;
     setError(undefined);
     setBarcodeMessage("");
@@ -1054,19 +1055,47 @@ function TradeForm({
     lookupRequest.current = controller;
     setBarcodeLookup(true);
     try {
-      const params = new URLSearchParams({
-        barcode: code,
-        status: "in_stock",
-        location_id: String(head.location_id),
-        limit: "1",
-      });
-      const rows = await request<Row[]>(`/inventory/items?${params}`, {
-        signal: controller.signal,
-      });
+      const shortId = allowShortLabel ? inventoryLabelId(code) : undefined;
+      const params = new URLSearchParams({ barcode: code, limit: "1" });
+      // Check for an exact-code collision throughout the current workspace.
+      if (shortId === undefined) {
+        params.set("status", "in_stock");
+        params.set("location_id", String(head.location_id));
+      }
+      const init = { signal: controller.signal };
+      const [rows, byId] = await Promise.all([
+        request<Row[]>(`/inventory/items?${params}`, init),
+        shortId === undefined
+          ? undefined
+          : request<Row>(`/inventory/items/${shortId}`, init).catch((error) => {
+              if (error instanceof ApiError && error.status === 404)
+                return undefined;
+              throw error;
+            }),
+      ]);
       if (controller.signal.aborted) return;
-      if (!rows.length)
+      const exact = rows[0];
+      const shortMatch =
+        byId?.id === shortId &&
+        typeof byId?.barcode === "string" &&
+        isGeneratedInventoryBarcode(byId.barcode)
+          ? byId
+          : undefined;
+      if (exact && shortMatch && exact.id !== shortMatch.id) {
+        throw new Error(
+          t("This label matches more than one piece. Enter the full inventory barcode."),
+        );
+      }
+      const item = exact ?? shortMatch;
+      if (
+        !item ||
+        (shortId !== undefined &&
+          (item.status !== "in_stock" ||
+            String(item.location_id) !== String(head.location_id)))
+      ) {
         throw new Error(t("The item was not found at this location."));
-      const id = String(rows[0].id);
+      }
+      const id = String(item.id);
       setBarcodeMessage(
         t(
           lines.some((line) => String(line.inventory_item_id) === id)
@@ -1279,9 +1308,9 @@ function TradeForm({
           <BarcodeScanButton
             allowInventoryQr
             disabled={tradeLocked || barcodeLookup || !head.location_id}
-            onScan={(barcode) => {
+            onScan={(barcode, isItf) => {
               setScan(barcode);
-              void addBarcode(barcode);
+              void addBarcode(barcode, isItf);
             }}
           />
         </div>
@@ -1625,11 +1654,7 @@ function PurchaseSaved({
         </ul>
       )}
       <footer>
-        {items.length > 0 && (
-          <InventoryLabelPrinter
-            items={items.map((item) => ({ barcode: item.barcode }))}
-          />
-        )}
+        {items.length > 0 && <InventoryLabelPrinter items={items} />}
         {(pieces.isError || (pieces.isSuccess && !items.length)) && (
           <button
             type="button"

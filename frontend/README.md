@@ -231,9 +231,11 @@ prompts and printed label readability on the staff's actual phones and tablets.
 
 Open **Print label** after saving a showroom piece purchase or registering
 received factory pieces. Use **Reprint label** in **Inventory → Piece details**.
-The label prints the piece's saved inventory code as a linear Code 93 barcode.
-At 203 dpi, the symbol and its quiet zones fit the 20 mm side of the face.
-Customer Sale can scan it at the piece's location.
+The label prints a six-digit Interleaved 2 of 5 barcode for item IDs up to
+99,999. It encodes the saved piece's ID with a check digit. At 203 dpi, its
+narrow bars use two printer dots and the barcode with quiet zones fits the
+20 mm side of the face. Customer Sale resolves the label at the piece's location.
+Items with higher IDs print their full inventory barcode in Code 93.
 
 The first-run setup uses the shop's 48 × 30 mm NiimBlue layout at 203 dpi.
 The 20 × 10 mm face is prefilled at 1 mm from the left and 2.5 mm from the

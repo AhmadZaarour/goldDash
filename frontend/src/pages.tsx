@@ -17,6 +17,7 @@ import { resizePhoto } from "./item-photo";
 import { ServiceSaleButton } from "./servicing";
 import { BarcodeScanButton } from "./barcode-scanner";
 import { normalizeBarcode } from "./barcode-camera";
+import { InventoryLabelPrinter } from "./inventory-label-printer";
 import { ItemCostLabel, ReadOnlyGoldPrice, SaleItemCost } from "./item-cost";
 import { SupplierSettlement, type SupplierBalance } from "./settlement";
 import {
@@ -105,11 +106,11 @@ const clean = (r: Row): Values =>
       typeof v === "boolean" ? v : v == null ? "" : String(v),
     ]),
   );
-function useDone(close: () => void) {
+function useDone<Args extends unknown[]>(close: (...args: Args) => void) {
   const q = useQueryClient();
-  return () => {
+  return (...args: Args) => {
     void q.invalidateQueries();
-    close();
+    close(...args);
   };
 }
 export function PageHead({
@@ -730,6 +731,12 @@ export function Inventory() {
           </div>
           <ErrorBox error={photoError} />
           <footer>
+            {can.cashier && (
+              <InventoryLabelPrinter
+                items={[{ barcode: item.barcode }]}
+                label="Reprint label"
+              />
+            )}
             {(can.admin || can.cashier) && (
               <label className="button secondary">
                 <Camera size={17} />
@@ -910,7 +917,13 @@ function PurchasePhoto({
 
 type TradeKind = "itemPurchase" | "customerBulkPurchase" | "customerSale";
 
-function TradeForm({ kind, done }: { kind: TradeKind; done: () => void }) {
+function TradeForm({
+  kind,
+  done,
+}: {
+  kind: TradeKind;
+  done: (result: Row) => void;
+}) {
   const { t } = useLanguage();
   const purchase = kind.endsWith("Purchase");
   const workspace = useWorkspace();
@@ -1082,8 +1095,9 @@ function TradeForm({ kind, done }: { kind: TradeKind; done: () => void }) {
   async function sendTrade(send: () => Promise<Row>) {
     setBusy(true);
     setError(undefined);
+    let result: Row;
     try {
-      await send();
+      result = await send();
     } catch (e) {
       setError(e);
       if (kind === "customerSale") {
@@ -1097,7 +1111,7 @@ function TradeForm({ kind, done }: { kind: TradeKind; done: () => void }) {
     } finally {
       setBusy(false);
     }
-    done();
+    done(result);
   }
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -1263,6 +1277,7 @@ function TradeForm({ kind, done }: { kind: TradeKind; done: () => void }) {
             {t(barcodeLookup ? "Loading…" : "Add")}
           </button>
           <BarcodeScanButton
+            allowInventoryQr
             disabled={tradeLocked || barcodeLookup || !head.location_id}
             onScan={(barcode) => {
               setScan(barcode);
@@ -1578,16 +1593,74 @@ function TradeDetail({
   );
 }
 
+function PurchaseSaved({
+  purchaseId,
+  close,
+}: {
+  purchaseId: number;
+  close: () => void;
+}) {
+  const { t } = useLanguage();
+  const pieces = useQuery({
+    queryKey: ["list", "purchase-labels", purchaseId],
+    queryFn: () =>
+      list("/inventory/items", { purchase_id: purchaseId, limit: 100 }),
+  });
+  const items = pieces.isSuccess ? pieces.data.rows : [];
+  return (
+    <Modal title="Purchase saved" close={close}>
+      {pieces.isPending && <Busy />}
+      <ErrorBox error={pieces.error} />
+      {pieces.isSuccess && !items.length && (
+        <p>{t("No inventory labels are available.")}</p>
+      )}
+      {items.length > 0 && (
+        <ul>
+          {items.map((item) => (
+            <li key={item.id}>
+              <bdi>{text(item.barcode)}</bdi> · {text(item.product_name)} ·{" "}
+              <bdi>{text(item.weight)} g</bdi>
+            </li>
+          ))}
+        </ul>
+      )}
+      <footer>
+        {items.length > 0 && (
+          <InventoryLabelPrinter
+            items={items.map((item) => ({ barcode: item.barcode }))}
+          />
+        )}
+        {(pieces.isError || (pieces.isSuccess && !items.length)) && (
+          <button
+            type="button"
+            disabled={pieces.isFetching}
+            onClick={() => void pieces.refetch()}
+          >
+            {t("Try again")}
+          </button>
+        )}
+      </footer>
+    </Modal>
+  );
+}
+
 export function Trades({ purchase = false }: { purchase?: boolean }) {
   const workspace = useWorkspace();
   const { t } = useLanguage();
   const can = useCan();
-  const [action, setAction] = useState<{ kind: TradeKind }>();
+  const [action, setAction] = useState<
+    { kind: TradeKind } | { kind: "purchaseSaved"; purchaseId: number }
+  >();
   const [selected, setSelected] = useState<Row>();
   const [correction, setCorrection] = useState<{ row: Row; void: boolean }>();
   const [loc, setLoc] = useState("");
-  const done = useDone(() =>
-    setAction((current) => (current === action ? undefined : current)),
+  const done = useDone((result: Row) =>
+    setAction((current) => {
+      if (current !== action) return current;
+      if (current?.kind === "itemPurchase")
+        return { kind: "purchaseSaved", purchaseId: result.id };
+      return undefined;
+    }),
   );
   const correct = useDone(() => setCorrection(undefined));
   return (
@@ -1711,19 +1784,26 @@ export function Trades({ purchase = false }: { purchase?: boolean }) {
           />
         </section>
       )}
-      {action && (
-        <Modal
-          title={
-            action.kind === "customerBulkPurchase"
-              ? "Customer bulk purchase"
-              : action.kind === "itemPurchase"
-                ? "Item purchase"
-                : "Customer sale"
-          }
+      {action?.kind === "purchaseSaved" ? (
+        <PurchaseSaved
+          purchaseId={action.purchaseId}
           close={() => setAction(undefined)}
-        >
-          <TradeForm kind={action.kind} done={done} />
-        </Modal>
+        />
+      ) : (
+        action && (
+          <Modal
+            title={
+              action.kind === "customerBulkPurchase"
+                ? "Customer bulk purchase"
+                : action.kind === "itemPurchase"
+                  ? "Item purchase"
+                  : "Customer sale"
+            }
+            close={() => setAction(undefined)}
+          >
+            <TradeForm kind={action.kind} done={done} />
+          </Modal>
+        )
       )}
       {selected && (
         <TradeDetail

@@ -1,5 +1,9 @@
 import type { IScannerControls } from "@zxing/browser";
 
+export function isGeneratedInventoryBarcode(value: string): boolean {
+  return value.length === 10 && /^GI[0-9A-HJKMNP-TV-Z]{8}$/.test(value);
+}
+
 export function normalizeBarcode(value: string): string | null {
   const code = value.trim();
   return code.length > 0 && code.length <= 50 && !/[\x00-\x1f\x7f]/.test(code)
@@ -26,6 +30,7 @@ export async function startBarcodeCamera(
   options: {
     signal: AbortSignal;
     deviceId?: string;
+    allowInventoryQr?: boolean;
     onRead: (barcode: string) => void;
     onInvalid: () => void;
     onInterrupted: () => void;
@@ -41,22 +46,19 @@ export async function startBarcodeCamera(
   ]);
   if (signal.aborted) throw aborted();
   const { BarcodeFormat, DecodeHintType } = library;
+  const formats = [
+    BarcodeFormat.CODE_128,
+    BarcodeFormat.CODE_39,
+    BarcodeFormat.CODE_93,
+    BarcodeFormat.EAN_13,
+    BarcodeFormat.EAN_8,
+    BarcodeFormat.UPC_A,
+    BarcodeFormat.UPC_E,
+    BarcodeFormat.ITF,
+  ];
+  if (options.allowInventoryQr) formats.push(BarcodeFormat.QR_CODE);
   const reader = new BrowserMultiFormatReader(
-    new Map([
-      [
-        DecodeHintType.POSSIBLE_FORMATS,
-        [
-          BarcodeFormat.CODE_128,
-          BarcodeFormat.CODE_39,
-          BarcodeFormat.CODE_93,
-          BarcodeFormat.EAN_13,
-          BarcodeFormat.EAN_8,
-          BarcodeFormat.UPC_A,
-          BarcodeFormat.UPC_E,
-          BarcodeFormat.ITF,
-        ],
-      ],
-    ]),
+    new Map([[DecodeHintType.POSSIBLE_FORMATS, formats]]),
     { delayBetweenScanAttempts: 200, delayBetweenScanSuccess: 500 },
   );
   const stream = await navigator.mediaDevices.getUserMedia({
@@ -103,8 +105,14 @@ export async function startBarcodeCamera(
         if (stopped || signal.aborted) return;
         controls = liveControls;
         if (result) {
-          const code = normalizeBarcode(result.getText());
-          if (!code) {
+          const value = result.getText();
+          const code = normalizeBarcode(value);
+          if (
+            !code ||
+            (result.getBarcodeFormat() === BarcodeFormat.QR_CODE &&
+              (!options.allowInventoryQr ||
+                !isGeneratedInventoryBarcode(value)))
+          ) {
             options.onInvalid();
             return;
           }

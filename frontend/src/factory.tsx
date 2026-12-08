@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Decimal from "decimal.js";
-import { all, get, raw, Operation, type Row } from "./api";
+import { all, get, raw, request, Operation, type Row } from "./api";
 import { useCan } from "./session";
 import { useLanguage } from "./i18n";
 import { isFreshQuote, useGoldQuote } from "./gold-price";
+import { InventoryLabelPrinter } from "./inventory-label-printer";
 import { useLocationValues } from "./location-settings";
 import { ServiceSaleButton } from "./servicing";
 import { resizePhoto } from "./item-photo";
@@ -1130,6 +1131,64 @@ function ReceiptPhoto({
     </>
   );
 }
+function ShowroomReceiptSaved({
+  itemIds,
+  close,
+}: {
+  itemIds: number[];
+  close: () => void;
+}) {
+  const { t } = useLanguage();
+  const pieces = useQuery({
+    queryKey: ["list", "receipt-labels", itemIds],
+    queryFn: ({ signal }) =>
+      Promise.all(
+        itemIds.map((id) => request(`/inventory/items/${id}`, { signal })),
+      ),
+    enabled: itemIds.length > 0,
+  });
+  const items =
+    pieces.isSuccess && pieces.data.every((item, i) => item?.id === itemIds[i])
+      ? pieces.data
+      : [];
+  const missing = pieces.isSuccess && !items.length;
+  return (
+    <Modal title="Showroom pieces registered" close={close}>
+      {itemIds.length > 0 && pieces.isPending && <Busy />}
+      <ErrorBox error={pieces.error} />
+      {(!itemIds.length || missing) && (
+        <p>{t("No inventory labels are available.")}</p>
+      )}
+      {items.length > 0 && (
+        <ul>
+          {items.map((item) => (
+            <li key={item.id}>
+              <bdi>{text(item.barcode)}</bdi> · {text(item.product_name)} ·{" "}
+              <bdi>{text(item.weight)} g</bdi>
+            </li>
+          ))}
+        </ul>
+      )}
+      <footer>
+        {items.length > 0 && (
+          <InventoryLabelPrinter
+            items={items.map((item) => ({ barcode: item.barcode }))}
+          />
+        )}
+        {(pieces.isError || missing) && (
+          <button
+            type="button"
+            disabled={pieces.isFetching}
+            onClick={() => void pieces.refetch()}
+          >
+            {t("Try again")}
+          </button>
+        )}
+      </footer>
+    </Modal>
+  );
+}
+
 function ShowroomReceiptForm({
   invoiceId,
   close,
@@ -1144,14 +1203,15 @@ function ShowroomReceiptForm({
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<unknown>();
+  const [savedItemIds, setSavedItemIds] = useState<number[]>();
   const op = useRef(new Operation());
-  const done = useDone(close);
+  const queryClient = useQueryClient();
   async function receive(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
     setError(undefined);
     try {
-      await op.current.send(
+      const result = await op.current.send<{ inventory_item_ids: number[] }>(
         `/operations/weight-internal-invoices/${invoiceId}/receive`,
         {
           pieces: rows.map((r) => ({
@@ -1163,12 +1223,24 @@ function ShowroomReceiptForm({
         "POST",
         true,
       );
-      done();
+      const ids = result?.inventory_item_ids;
+      setSavedItemIds(
+        Array.isArray(ids) &&
+          ids.length === rows.length &&
+          new Set(ids).size === ids.length &&
+          ids.every((id) => Number.isSafeInteger(id) && id > 0)
+          ? ids
+          : [],
+      );
+      void queryClient.invalidateQueries();
     } catch (err) {
       setError(err);
     } finally {
       setBusy(false);
     }
+  }
+  if (savedItemIds) {
+    return <ShowroomReceiptSaved itemIds={savedItemIds} close={close} />;
   }
   return (
     <Modal title="Register received pieces" close={close}>
@@ -1241,32 +1313,35 @@ export function ShowroomReceipts() {
     queryKey: ["list", "pending-receipts"],
     queryFn: () => get<Row[]>("/operations/pending-receipts"),
   });
-  if (!selected && !pending.data?.length && !pending.error) return null;
   return (
-    <section className="panel">
-      <h2>{t("Factory stock awaiting piece registration")}</h2>
-      <ErrorBox error={pending.error} />
-      {(pending.data || []).map((row) => (
-        <div className="line-item" key={row.id}>
-          <p>
-            {t("Invoice")}: {text(row.invoice_id)} ·{" "}
-            <ReferenceName resource="goldpurities" value={row.purity_id} /> ·{" "}
-            <bdi>{text(row.remaining_weight)} g</bdi>
-          </p>
-          {can.admin && (
-            <button
-              onClick={() =>
-                setSelected({
-                  invoiceId: Number(row.invoice_id),
-                  key: crypto.randomUUID(),
-                })
-              }
-            >
-              {t("Register received pieces")}
-            </button>
-          )}
-        </div>
-      ))}
+    <>
+      {(pending.data?.length || pending.isError) && (
+        <section className="panel">
+          <h2>{t("Factory stock awaiting piece registration")}</h2>
+          <ErrorBox error={pending.error} />
+          {(pending.data || []).map((row) => (
+            <div className="line-item" key={row.id}>
+              <p>
+                {t("Invoice")}: {text(row.invoice_id)} ·{" "}
+                <ReferenceName resource="goldpurities" value={row.purity_id} />{" "}
+                · <bdi>{text(row.remaining_weight)} g</bdi>
+              </p>
+              {can.admin && (
+                <button
+                  onClick={() =>
+                    setSelected({
+                      invoiceId: Number(row.invoice_id),
+                      key: crypto.randomUUID(),
+                    })
+                  }
+                >
+                  {t("Register received pieces")}
+                </button>
+              )}
+            </div>
+          ))}
+        </section>
+      )}
       {selected && (
         <ShowroomReceiptForm
           key={selected.key}
@@ -1278,6 +1353,6 @@ export function ShowroomReceipts() {
           }
         />
       )}
-    </section>
+    </>
   );
 }

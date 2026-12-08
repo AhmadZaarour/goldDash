@@ -4,7 +4,13 @@ import { useLanguage } from "./i18n";
 import { Modal } from "./ui";
 import { cameraErrorMessage, startBarcodeCamera } from "./barcode-camera";
 
-function CameraScanner({ onRead }: { onRead: (barcode: string) => void }) {
+function CameraScanner({
+  onRead,
+  allowInventoryQr,
+}: {
+  onRead: (barcode: string) => void;
+  allowInventoryQr: boolean;
+}) {
   const { t } = useLanguage();
   const video = useRef<HTMLVideoElement>(null);
   const onReadRef = useRef(onRead);
@@ -56,6 +62,7 @@ function CameraScanner({ onRead }: { onRead: (barcode: string) => void }) {
         const session = await startBarcodeCamera(video.current!, {
           signal: controller.signal,
           deviceId,
+          allowInventoryQr,
           onRead: (barcode) => onReadRef.current(barcode),
           onInvalid: () => setInvalid(true),
           onInterrupted: () => {
@@ -85,7 +92,7 @@ function CameraScanner({ onRead }: { onRead: (barcode: string) => void }) {
       document.removeEventListener("visibilitychange", visibility);
       window.removeEventListener("pagehide", pause);
     };
-  }, [deviceId, attempt]);
+  }, [deviceId, attempt, allowInventoryQr]);
 
   return (
     <div className="barcode-camera">
@@ -161,9 +168,11 @@ function CameraScanner({ onRead }: { onRead: (barcode: string) => void }) {
 export function BarcodeScanButton({
   onScan,
   disabled = false,
+  allowInventoryQr = false,
 }: {
   onScan: (barcode: string) => void;
   disabled?: boolean;
+  allowInventoryQr?: boolean;
 }) {
   const { t } = useLanguage();
   const [open, setOpen] = useState(false);
@@ -181,6 +190,7 @@ export function BarcodeScanButton({
       {open && (
         <Modal title="Scan barcode" close={() => setOpen(false)}>
           <CameraScanner
+            allowInventoryQr={allowInventoryQr}
             onRead={(barcode) => {
               setOpen(false);
               onScan(barcode);

@@ -50,8 +50,9 @@ original checkout. For a purchase or transfer, retry with the same details.
 ## Photos
 
 Cashiers/admins can use **Take / choose photo** in the item detail dialog. The
-browser downsizes the image before upload; the backend validates and normalizes
-it again, strips metadata and stores it in `ITEM_IMAGE_DIR` (default
+browser downsizes the image before upload. The backend strips metadata and saves
+a 1,400 × 1,400 JPEG capped at 150 KB, with white padding that preserves the full
+photo. It stores the JPEG in `ITEM_IMAGE_DIR` (default
 `var/item-images`). All photo inputs resize and compress uploads before sending;
 the backend accepts up to 10 MiB. JPEG, PNG and WebP are accepted; decoding other phone formats
 depends on the browser. Uploaded images are served only to authenticated users.

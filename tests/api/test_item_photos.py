@@ -39,7 +39,8 @@ async def test_phone_photo_persists_normalized_image_and_requires_auth(
     assert fetched.status_code == 200
     assert fetched.headers["content-type"] == "image/jpeg"
     with Image.open(io.BytesIO(fetched.content)) as normalized:
-        assert normalized.width == 2048
+        assert normalized.size == (1400, 1400)
+        assert len(fetched.content) <= 150_000
         assert not normalized.getexif()
     files = await asyncio.to_thread(lambda: list(tmp_path.glob("*.jpg")))
     assert len(files) == 1

@@ -13,8 +13,8 @@ from starlette.concurrency import run_in_threadpool
 
 from app.core.authorization import AdminUser
 from app.core.config import settings
-from app.core.database import Base, get_db
-from app.models import User
+from app.core.database import get_db
+from app.services.workspace_deletion import business_table_names
 
 router = APIRouter(prefix="/development", tags=["Development"])
 
@@ -68,9 +68,7 @@ async def reset_business_data(
     paths, scanned = await run_in_threadpool(photo_snapshot)
     # Use registered business tables only; keep users, Alembic and other schemas.
     # No CASCADE: an unexpected external FK must block the reset, not delete data.
-    preparer = db.bind.dialect.identifier_preparer
-    tables = [table for table in Base.metadata.sorted_tables if table is not User.__table__]
-    names = ", ".join(preparer.format_table(table) for table in tables)
+    names = business_table_names(db)
     try:
         await db.execute(text("SET LOCAL lock_timeout = '5s'"))
         await db.execute(text(f"TRUNCATE TABLE {names} RESTART IDENTITY"))

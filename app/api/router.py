@@ -24,6 +24,7 @@ from app.api.v1.sale import router as sale_router
 from app.api.v1.supplier_ledger import router as supplier_ledger_router
 from app.api.v1.suppliers import router as suppliers_router
 from app.api.v1.users import router as users_router
+from app.api.v1.workspace_deletion import router as workspace_deletion_router
 from app.core.dependencies import get_current_user
 
 api_router = APIRouter(
@@ -63,6 +64,7 @@ api_router.include_router(item_photos_router, dependencies=[Depends(get_current_
 api_router.include_router(insights_router, dependencies=[Depends(get_current_user)])
 
 api_router.include_router(development_router, dependencies=[Depends(get_current_user)])
+api_router.include_router(workspace_deletion_router)
 
 
 api_router.include_router(gold_price_router)

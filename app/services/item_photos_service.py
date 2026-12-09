@@ -75,19 +75,22 @@ async def discard_photo(filename: str) -> None:
         logger.warning("Could not clean up unattached item photo %s", filename)
 
 
-async def discard_unreferenced_photo(db: AsyncSession, filename: str) -> None:
+async def photo_is_referenced(db: AsyncSession, filename: str) -> bool:
     item_reference = select(InventoryItem.id).where(
         InventoryItem.image_url.endswith("/" + filename)
     )
     staged_reference = select(PhotoUpload.token).where(
         PhotoUpload.filename == filename, PhotoUpload.inventory_item_id.is_(None)
     )
+    # Files share one directory across workspaces, so check references globally.
+    with in_workspace(None):
+        reference = select(or_(item_reference.exists(), staged_reference.exists()))
+        return bool(await db.scalar(reference))
+
+
+async def discard_unreferenced_photo(db: AsyncSession, filename: str) -> None:
     try:
-        # Files share one directory across workspaces, so check references globally.
-        with in_workspace(None):
-            referenced = await db.scalar(
-                select(or_(item_reference.exists(), staged_reference.exists()))
-            )
+        referenced = await photo_is_referenced(db, filename)
     except SQLAlchemyError:
         logger.warning("Could not check references for item photo %s", filename, exc_info=True)
         return

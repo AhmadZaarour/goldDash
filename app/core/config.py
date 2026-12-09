@@ -2,7 +2,7 @@ from functools import lru_cache
 from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import field_validator
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -12,6 +12,7 @@ class Settings(BaseSettings):
     debug: bool = False
     app_environment: Literal["development", "test", "production"] = "development"
     enable_dev_reset: bool = False
+    workspace_delete_owner_id: int | None = Field(default=None, gt=0)
     report_timezone: str = "Asia/Beirut"
 
     @field_validator("report_timezone")

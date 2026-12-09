@@ -17,10 +17,10 @@ URL = "/api/v1/administration/workspace-data"
 
 
 @pytest_asyncio.fixture(loop_scope="session")
-async def owner(client, test_redis, monkeypatch):
+async def admin_id(client, test_redis, monkeypatch):
     account = (await client.get("/api/v1/auth/me")).json()
     monkeypatch.setattr(settings, "app_environment", "production")
-    monkeypatch.setattr(settings, "workspace_delete_owner_id", account["id"])
+    monkeypatch.setattr(settings, "enable_workspace_deletion", True)
     monkeypatch.setattr(workspace_deletion, "redis", test_redis)
     return account["id"]
 
@@ -35,29 +35,48 @@ def confirmation():
     }
 
 
-async def test_designated_admin_only(
-    client, test_session_factory, owner, confirmation, monkeypatch
+async def test_active_admins_only_when_enabled(
+    client, test_session_factory, admin_id, confirmation, monkeypatch
 ):
     assert (await client.get(URL)).json() == {"enabled": True, "deletion": None}
     other_admin = await headers_for(test_session_factory, "admin")
-    assert not (await client.get(URL, headers=other_admin)).json()["enabled"]
-    for role in ("admin", "cashier", "employee"):
-        headers = other_admin if role == "admin" else await headers_for(test_session_factory, role)
-        response = await client.post(URL + "/delete", headers=headers, json=confirmation)
-        assert response.status_code == 403
-        response = await client.post(f"{URL}/{uuid4()}/photos", headers=headers)
-        assert response.status_code == 403
+    assert (await client.get(URL, headers=other_admin)).json()["enabled"]
+    for role in ("cashier", "employee"):
+        headers = await headers_for(test_session_factory, role)
+        if role == "employee":
+            headers["X-Business-Unit"] = "factory"
+        assert (await client.get(URL, headers=headers)).status_code == 403
+        assert (
+            await client.post(URL + "/delete", headers=headers, json=confirmation)
+        ).status_code == 403
+        assert (await client.post(f"{URL}/{uuid4()}/photos", headers=headers)).status_code == 403
 
-    monkeypatch.setattr(settings, "workspace_delete_owner_id", None)
+    other_password = {**confirmation, "password": "RoleTestPassword123!"}
+    deletion = await client.post(URL + "/delete", headers=other_admin, json=other_password)
+    assert deletion.status_code == 200, deletion.text
+    cleanup = f"{URL}/{deletion.json()['id']}/photos"
+    assert (await client.post(cleanup, headers=other_admin)).status_code == 200
+    async with test_session_factory() as db:
+        actor = await db.scalar(select(WorkspaceDeletion.owner_id))
+        assert actor != admin_id
+        user = await db.get(User, actor)
+        assert user.role == "admin"
+        user.is_active = False
+        await db.commit()
+    assert (await client.get(URL, headers=other_admin)).status_code == 403
+    assert (await client.post(cleanup, headers=other_admin)).status_code == 403
+
+    monkeypatch.setattr(settings, "enable_workspace_deletion", False)
     assert not (await client.get(URL)).json()["enabled"]
     assert (await client.post(URL + "/delete", json=confirmation)).status_code == 403
+    assert (await client.post(cleanup)).status_code == 403
     assert (
         await client.post(URL + "/delete", headers={"Authorization": ""}, json=confirmation)
     ).status_code == 401
 
 
 async def test_reset_validates_confirmation_backup_and_password(
-    client, test_session_factory, owner, confirmation
+    client, test_session_factory, admin_id, confirmation
 ):
     await make_purchase(client, test_session_factory)
     for invalid in [
@@ -80,7 +99,7 @@ async def test_reset_validates_confirmation_backup_and_password(
 
 
 async def test_workspace_deletion_preserves_staff_and_sequences_and_can_resume_photos(
-    client, test_session_factory, owner, confirmation, monkeypatch, tmp_path
+    client, test_session_factory, admin_id, confirmation, monkeypatch, tmp_path
 ):
     _, _, item = await make_purchase(client, test_session_factory)
     original_id = item.json()["id"]
@@ -102,7 +121,7 @@ async def test_workspace_deletion_preserves_staff_and_sequences_and_can_resume_p
             PhotoUpload.__table__.insert().values(
                 token=uuid4().hex,
                 filename=staged,
-                created_by=owner,
+                created_by=admin_id,
                 expires_at=func.now(),
                 unit="factory",
             )
@@ -126,7 +145,7 @@ async def test_workspace_deletion_preserves_staff_and_sequences_and_can_resume_p
         assert set(await db.scalars(select(User.id))) == staff
         assert await db.scalar(text("SELECT version_num FROM alembic_version")) == revision
         audit = await db.scalar(select(WorkspaceDeletion))
-        assert audit.owner_id == owner
+        assert audit.owner_id == admin_id
         assert audit.backup_reference == confirmation["backup_reference"]
 
     _, _, new_item = await make_purchase(client, test_session_factory)
@@ -151,7 +170,7 @@ async def test_workspace_deletion_preserves_staff_and_sequences_and_can_resume_p
 
 
 async def test_delete_rolls_back_when_an_unmanaged_table_references_business_data(
-    client, test_session_factory, owner, confirmation
+    client, test_session_factory, admin_id, confirmation
 ):
     await make_purchase(client, test_session_factory)
     async with test_session_factory() as db:
@@ -171,7 +190,7 @@ async def test_delete_rolls_back_when_an_unmanaged_table_references_business_dat
 
 
 async def test_concurrent_retries_share_one_deletion_record(
-    client, test_session_factory, owner, confirmation
+    client, test_session_factory, admin_id, confirmation
 ):
     responses = await asyncio.gather(
         client.post(URL + "/delete", json=confirmation),

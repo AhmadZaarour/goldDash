@@ -13,7 +13,7 @@ class Settings(BaseSettings):
     debug: bool = False
     app_environment: Literal["development", "test", "production"] = "development"
     enable_dev_reset: bool = False
-    workspace_delete_owner_id: int | None = Field(default=None, gt=0)
+    enable_workspace_deletion: bool = False
     report_timezone: str = "Asia/Beirut"
 
     @field_validator("report_timezone")

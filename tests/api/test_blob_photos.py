@@ -62,7 +62,8 @@ async def test_private_photo_preserves_normalization_and_workspace_authorization
     assert fetched.headers["cache-control"] == "private, no-store"
     assert fetched.headers["x-content-type-options"] == "nosniff"
     with Image.open(io.BytesIO(fetched.content)) as normalized:
-        assert normalized.width == 2048
+        assert normalized.size == (1400, 1400)
+        assert len(fetched.content) <= 150_000
         assert not normalized.getexif()
     assert len(private_store) == 1
     assert not list(tmp_path.iterdir())

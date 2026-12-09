@@ -76,7 +76,7 @@ defaults to `local`, using `ITEM_IMAGE_DIR`. An explicit `ITEM_IMAGE_STORAGE` ca
 select either backend. Do not select local storage on Vercel: its function
 filesystem cannot provide persistent photo storage.
 
-Photos are normalized to JPEG, resized to 2048 pixels, stripped of EXIF metadata,
+Photos are normalized to 1,400 × 1,400 JPEGs capped at 150 KB, stripped of EXIF metadata,
 and stored under unique `items/<uuid>.jpg` paths. The database retains the existing
 authenticated `/api/v1/media/items/<uuid>.jpg` links. Browser reads still check login,
 workspace ownership and staged-upload ownership/expiry before fetching a private

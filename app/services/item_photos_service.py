@@ -21,6 +21,8 @@ from app.services.photo_storage import delete_photo, read_photo, write_photo
 
 LIMIT = 10 * 1024 * 1024
 VERCEL_LIMIT = 4 * 1024 * 1024
+PHOTO_SIZE = 1400
+PHOTO_MAX_BYTES = 150_000
 PHOTO_FILENAME = re.compile(r"[a-f0-9]{32}\.jpg")
 MEDIA_PATH = "/api/v1/media/items/"
 logger = logging.getLogger(__name__)
@@ -33,13 +35,25 @@ def normalize_photo(data: bytes) -> bytes:
                 raise HTTPException(415, "Choose a JPEG, PNG or WebP photo")
             if source.width * source.height > 20_000_000:
                 raise HTTPException(413, "Photo dimensions are too large")
-            image = ImageOps.exif_transpose(source).convert("RGB")
-            image.thumbnail((2048, 2048))
-            output = io.BytesIO()
-            image.save(output, format="JPEG", quality=85)
+            image = ImageOps.exif_transpose(source).convert("RGBA")
+            image.thumbnail((PHOTO_SIZE, PHOTO_SIZE))
+            while True:
+                canvas = Image.new("RGB", (PHOTO_SIZE, PHOTO_SIZE), "white")
+                offset = ((PHOTO_SIZE - image.width) // 2, (PHOTO_SIZE - image.height) // 2)
+                canvas.paste(image, offset, image.getchannel("A"))
+                for quality in (82, 72, 60, 45, 30):
+                    output = io.BytesIO()
+                    canvas.save(output, format="JPEG", quality=quality, optimize=True)
+                    if output.tell() <= PHOTO_MAX_BYTES:
+                        return output.getvalue()
+                if image.size == (1, 1):
+                    raise ValueError("Could not fit photo within the storage limit")
+                # Keep the square dimensions even for unusually busy photos.
+                image.thumbnail(
+                    (max(1, image.width // 2), max(1, image.height // 2))
+                )
     except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError) as error:
         raise HTTPException(422, "Invalid or unsupported photo") from error
-    return output.getvalue()
 
 
 async def receive_photo(request: Request) -> str:

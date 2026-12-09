@@ -1,8 +1,11 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { request } from "./api";
 import { useLanguage } from "./i18n";
 import {
   inventoryLabelCode,
   validateInventoryLabelLayout,
+  type InventoryLabelDetails,
+  type InventoryLabelJob,
 } from "./inventory-label";
 import type { InventoryPrinterSettings } from "./inventory-label-bluetooth";
 
@@ -64,16 +67,21 @@ export function InventoryLabelPrinter({
   const [error, setError] = useState("");
   const [completed, setCompleted] = useState<number>();
   const [batchStopped, setBatchStopped] = useState(false);
+  const [preparing, setPreparing] = useState(false);
+  const preparation = useRef<AbortController>(null);
   const supported = window.isSecureContext && "bluetooth" in navigator;
   const barcodes = items.flatMap((item) => {
     const labelCode = inventoryLabelCode(item);
     return labelCode ? [labelCode] : [];
   });
   const printable = items.length > 0 && barcodes.length === items.length;
-  const { connected, busy } = useSyncExternalStore(
+  const { connected, busy: printerBusy } = useSyncExternalStore(
     transport?.subscribeToPrinter ?? noSubscription,
     transport?.getPrinterState ?? noConnection,
   );
+  const busy = preparing || printerBusy;
+
+  useEffect(() => () => preparation.current?.abort(), []);
 
   useEffect(() => {
     if (!supported || !printable) return;
@@ -138,11 +146,46 @@ export function InventoryLabelPrinter({
       beginSettings();
       return;
     }
-    if (!transport || transport.getPrinterState().busy) return;
-    setCompleted(0);
+    if (!transport || preparation.current || transport.getPrinterState().busy)
+      return;
+
+    setCompleted(undefined);
     setError("");
+    let jobs: InventoryLabelJob[] = barcodes.map((barcode) => ({ barcode }));
+    if (settings.detailsFace) {
+      const controller = new AbortController();
+      preparation.current = controller;
+      setPreparing(true);
+      try {
+        const params = new URLSearchParams(
+          items.map(({ id }) => ["item_id", String(id)]),
+        );
+        const details = await request<InventoryLabelDetails[]>(
+          `/inventory/label-details?${params}`,
+          { signal: controller.signal },
+        );
+        const byId = new Map(details.map((item) => [item.id, item]));
+        jobs = jobs.map((job, index) => {
+          const item = byId.get(items[index].id);
+          if (!item || item.making_per_gram == null) {
+            throw new Error("Piece details are unavailable for printing.");
+          }
+          return { ...job, details: item };
+        });
+      } catch {
+        if (!controller.signal.aborted)
+          setError("Piece details are unavailable for printing.");
+        return;
+      } finally {
+        preparation.current = null;
+        if (!controller.signal.aborted) setPreparing(false);
+      }
+      if (controller.signal.aborted) return;
+    }
+
+    setCompleted(0);
     try {
-      await transport.printInventoryLabels(barcodes, settings, setCompleted);
+      await transport.printInventoryLabels(jobs, settings, setCompleted);
     } catch (error) {
       if (items.length > 1) setBatchStopped(true);
       setError(
@@ -155,6 +198,7 @@ export function InventoryLabelPrinter({
 
   const printLabel =
     label ?? (items.length === 1 ? "Print label" : "Print labels");
+  const detailsFace = draft.detailsFace;
   return (
     <section aria-label={t("Printer settings")}>
       <div className="actions">
@@ -234,6 +278,81 @@ export function InventoryLabelPrinter({
               </select>
             </label>
             <label>
+              <input
+                type="checkbox"
+                checked={!!detailsFace}
+                onChange={(event) => {
+                  const enabled = event.currentTarget.checked;
+                  setDraft((current) => ({
+                    ...current,
+                    detailsFace: enabled
+                      ? {
+                          left: current.faceLeft,
+                          top: current.faceTop + current.height / 2,
+                          orientation: current.faceOrientation,
+                        }
+                      : undefined,
+                  }));
+                }}
+              />
+              {t("Print piece details on second face")}
+            </label>
+            {detailsFace && (
+              <>
+                {(
+                  [
+                    ["left", "Details left offset (mm)", 82],
+                    ["top", "Details top offset (mm)", 300],
+                  ] as const
+                ).map(([key, name, max]) => (
+                  <label key={key}>
+                    {t(name)}
+                    <input
+                      type="number"
+                      min="0"
+                      max={max}
+                      step="0.125"
+                      value={
+                        Number.isFinite(detailsFace[key])
+                          ? detailsFace[key]
+                          : ""
+                      }
+                      onChange={(event) => {
+                        const value = event.currentTarget.valueAsNumber;
+                        setDraft((current) => ({
+                          ...current,
+                          detailsFace: { ...detailsFace, [key]: value },
+                        }));
+                      }}
+                    />
+                  </label>
+                ))}
+                <label>
+                  {t("Details face orientation")}
+                  <select
+                    value={detailsFace.orientation}
+                    onChange={(event) => {
+                      const orientation =
+                        event.currentTarget.value === "portrait"
+                          ? "portrait"
+                          : "landscape";
+                      setDraft((current) => ({
+                        ...current,
+                        detailsFace: { ...detailsFace, orientation },
+                      }));
+                    }}
+                  >
+                    <option value="landscape">
+                      {t("Landscape (20 × 10 mm)")}
+                    </option>
+                    <option value="portrait">
+                      {t("Portrait (10 × 20 mm)")}
+                    </option>
+                  </select>
+                </label>
+              </>
+            )}
+            <label>
               {t("Paper type")}
               <select
                 value={draft.paper}
@@ -310,7 +429,8 @@ export function InventoryLabelPrinter({
           )}
         </p>
       )}
-      {connected && completed === undefined && (
+      {preparing && <p role="status">{t("Preparing labels…")}</p>}
+      {connected && !preparing && completed === undefined && (
         <p className="muted">{t("Printer connected")}</p>
       )}
     </section>

@@ -9,6 +9,7 @@ import {
 } from "@mmote/niimbluelib";
 import {
   renderInventoryLabel,
+  type InventoryLabelJob,
   type InventoryLabelLayout,
 } from "./inventory-label";
 
@@ -101,7 +102,7 @@ async function waitForLabel(task: AbstractPrintTask) {
 }
 
 export async function printInventoryLabels(
-  barcodes: string[],
+  labels: InventoryLabelJob[],
   settings: InventoryPrinterSettings,
   onComplete: (count: number) => void,
 ) {
@@ -111,8 +112,12 @@ export async function printInventoryLabels(
   updatePrinter({ ...printerState, busy: true });
   client.stopHeartbeat();
   try {
-    for (const [index, barcode] of barcodes.entries()) {
-      const canvas = await renderInventoryLabel(barcode, settings);
+    for (const [index, label] of labels.entries()) {
+      const canvas = await renderInventoryLabel(
+        label.barcode,
+        settings,
+        label.details,
+      );
       const image = ImageEncoder.encodeCanvas(
         canvas,
         PageColorType.SingleColor,

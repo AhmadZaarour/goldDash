@@ -1,17 +1,22 @@
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
-from sqlalchemy import select
+from sqlalchemy import and_, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.workspace import active_unit
+from app.models.factory import FactoryWeightLine
+from app.models.goldPurities import GoldPurity
 from app.models.inventoryItem import InventoryItem
 from app.models.inventoryMovement import InventoryMovement
 from app.models.inventoryStock import InventoryStock
-from app.models.operations import InternalInvoiceLine
+from app.models.operations import InternalInvoiceLine, ProductionPiece
+from app.models.product import Product
+from app.models.purchaseItem import PurchaseItem
 from app.schemas.inventory import (
     InventoryItemCreate,
     InventoryItemUpdate,
+    InventoryLabelDetails,
     InventoryMovementCreate,
     InventoryMovementUpdate,
     InventoryStockCreate,
@@ -72,6 +77,67 @@ async def get_item_cost_components(
         return None, item.purchase_item.weight * item.purchase_item.making_charge
     piece = item.production_piece
     return piece.gold_charge_24k, piece.making_charge
+
+
+async def get_inventory_label_details(
+    db: AsyncSession, item_ids: list[int]
+) -> list[InventoryLabelDetails]:
+    rows = await db.execute(
+        select(
+            InventoryItem.id,
+            func.coalesce(PurchaseItem.weight, ProductionPiece.weight),
+            GoldPurity.karat,
+            FactoryWeightLine.making_per_gram,
+            InternalInvoiceLine.making_usd,
+            PurchaseItem.making_charge,
+            ProductionPiece.making_charge,
+        )
+        .outerjoin(PurchaseItem, PurchaseItem.id == InventoryItem.purchase_item_id)
+        .outerjoin(ProductionPiece, ProductionPiece.id == InventoryItem.production_piece_id)
+        .join(
+            Product,
+            Product.id == func.coalesce(PurchaseItem.product_id, ProductionPiece.product_id),
+        )
+        .join(GoldPurity, GoldPurity.id == Product.purity_id)
+        .outerjoin(
+            FactoryWeightLine,
+            and_(
+                FactoryWeightLine.invoice_id == InventoryItem.acquisition_internal_id,
+                FactoryWeightLine.purity_id == Product.purity_id,
+            ),
+        )
+        .outerjoin(
+            InternalInvoiceLine,
+            and_(
+                InternalInvoiceLine.invoice_id == InventoryItem.acquisition_internal_id,
+                InternalInvoiceLine.inventory_item_id == InventoryItem.id,
+            ),
+        )
+        .where(InventoryItem.id.in_(item_ids))
+    )
+    labels = []
+    for (
+        item_id,
+        weight,
+        karat,
+        factory_rate,
+        receipt_total,
+        purchase_rate,
+        production_total,
+    ) in rows:
+        rate = factory_rate
+        if rate is None:
+            if receipt_total is None and purchase_rate is not None:
+                rate = purchase_rate
+            elif weight > 0:
+                # Legacy piece-level invoices and production store a total in USD.
+                total = receipt_total if receipt_total is not None else production_total
+                if total is not None:
+                    rate = (total / weight).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
+        labels.append(
+            InventoryLabelDetails(id=item_id, weight=weight, karat=karat, making_per_gram=rate)
+        )
+    return labels
 
 
 async def update_item(

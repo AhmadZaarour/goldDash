@@ -312,14 +312,16 @@ async def test_supplier_weight_sale_uses_physical_grams_times_making_and_24k_led
     ).status_code == 404
 
 
-async def supply(client, s, weight="10", key=None):
+async def supply(client, s, weight="10", key=None, making_per_gram="2"):
     return await client.post(
         "/api/v1/operations/weight-internal-invoices",
         json={
             "location_id": s["location"],
             "showroom_location_id": s["location"],
             "gold_price_usd": "100",
-            "lines": [{"purity_id": s["purity"], "weight": weight, "making_per_gram": "2"}],
+            "lines": [
+                {"purity_id": s["purity"], "weight": weight, "making_per_gram": making_per_gram}
+            ],
         },
         headers=header("factory", key),
     )
@@ -330,7 +332,7 @@ async def test_showroom_receives_weight_then_registers_pieces_with_exact_company
 ):
     s = await setup(client, test_session_factory)
     await completed(client, s)
-    invoice = await supply(client, s)
+    invoice = await supply(client, s, making_per_gram="2.0001")
     assert invoice.status_code == 201, invoice.text
     invoice_id = invoice.json()["id"]
     assert (await client.get("/api/v1/inventory/items", headers=header("showroom"))).json() == []
@@ -364,6 +366,19 @@ async def test_showroom_receives_weight_then_registers_pieces_with_exact_company
     showroom = (await client.get("/api/v1/inventory/items", headers=header("showroom"))).json()
     assert len(showroom) == 2 and len({row["barcode"] for row in showroom}) == 2
     assert sum(Decimal(row["base_cost_usd"]) for row in showroom) == Decimal("773.80")
+    ids = response.json()["inventory_item_ids"]
+    labels = await client.get(
+        "/api/v1/inventory/label-details", params={"item_id": ids}, headers=header("showroom")
+    )
+    assert labels.status_code == 200, labels.text
+    assert {row["id"] for row in labels.json()} == set(ids)
+    assert {Decimal(row["weight"]) for row in labels.json()} == {Decimal(4), Decimal(6)}
+    assert {Decimal(row["making_per_gram"]) for row in labels.json()} == {Decimal("2.0001")}
+    assert (
+        await client.get(
+            "/api/v1/inventory/label-details", params={"item_id": ids}, headers=header("factory")
+        )
+    ).json() == []
     extra = await client.post(
         f"/api/v1/operations/weight-internal-invoices/{invoice_id}/receive",
         json={"pieces": [{"product_id": s["item"], "weight": "0.001"}]},

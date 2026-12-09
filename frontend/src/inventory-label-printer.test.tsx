@@ -1,6 +1,7 @@
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as api from "./api";
 import { InventoryLabelPrinter } from "./inventory-label-printer";
 import type { InventoryPrinterSettings } from "./inventory-label-bluetooth";
 
@@ -133,10 +134,64 @@ describe("InventoryLabelPrinter", () => {
       "Labels printed.",
     );
     expect(transport.printInventoryLabels).toHaveBeenCalledExactlyOnceWith(
-      ["000017"],
+      [{ barcode: "000017" }],
       settings,
       expect.any(Function),
     );
+  });
+
+  it("aligns the second face and prints the selected piece details with its barcode", async () => {
+    const user = userEvent.setup();
+    const details = {
+      id: 1,
+      weight: "5.230",
+      karat: 21,
+      making_per_gram: "6.50",
+    };
+    const request = vi.spyOn(api, "request").mockResolvedValue([details]);
+    try {
+      setPrinterState({ connected: true, busy: false });
+      render(<InventoryLabelPrinter items={[{ id: 1, barcode }]} />);
+      const print = () => screen.getByRole("button", { name: "Print label" });
+      await user.click(print());
+      await user.click(
+        screen.getByLabelText("Print piece details on second face"),
+      );
+      const top = screen.getByLabelText("Details top offset (mm)");
+      expect(top).toHaveProperty("value", "17.5");
+      await user.clear(top);
+      await user.type(top, "4");
+      const save = screen.getByRole("button", { name: "Save" });
+      await user.click(save);
+      expect(screen.getByRole("alert").textContent).toBe(
+        "The label must fit inside the full tag.",
+      );
+      await user.clear(top);
+      await user.type(top, "17.5");
+      await user.click(save);
+      await waitFor(() => expect(print()).toHaveProperty("disabled", false));
+      await user.click(print());
+      await waitFor(() =>
+        expect(transport.printInventoryLabels).toHaveBeenCalledOnce(),
+      );
+      expect(request).toHaveBeenCalledWith(
+        "/inventory/label-details?item_id=1",
+        {
+          signal: expect.any(AbortSignal),
+        },
+      );
+      expect(transport.printInventoryLabels).toHaveBeenCalledExactlyOnceWith(
+        [{ barcode: "000017", details }],
+        expect.objectContaining({
+          faceLeft: 1,
+          faceTop: 2.5,
+          detailsFace: { left: 1, top: 17.5, orientation: "landscape" },
+        }),
+        expect.any(Function),
+      );
+    } finally {
+      request.mockRestore();
+    }
   });
 
   it("disables printing without browser Bluetooth support", async () => {

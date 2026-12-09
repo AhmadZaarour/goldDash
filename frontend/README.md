@@ -247,6 +247,14 @@ browser. Tap **Connect printer** and select the K3. While it stays connected,
 **Print label** sends the label with one tap. If a print stops, check the
 physical labels and reprint missing pieces from **Piece details**.
 
+For fold-over tags with two printable ends, enable **Print piece details on
+second face** in **Printer settings**. Adjust the second face's left and top
+offsets to fit your tag. The 48 × 30 mm preset starts the second face 15 mm below
+the barcode face. Each label prints the saved physical weight, karat, and making
+rate in USD per gram. Showroom pieces received by weight use the rate from the
+factory invoice. Older piece-level records use the saved making total divided
+by physical weight. Check the alignment with one label before printing a batch.
+
 Use HTTPS on the phone. Android Chrome provides Web Bluetooth. On iPhone,
 Safari needs a Web Bluetooth bridge, such as [beacio](https://beacio.com/setup)
 on iOS 26.2 or later. Bluetooth and the tag layout should be verified with an

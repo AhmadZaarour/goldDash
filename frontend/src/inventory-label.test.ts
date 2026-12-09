@@ -166,7 +166,7 @@ describe("inventory label raster", () => {
     },
   );
 
-  it("draws weight, karat, and USD per gram on the second face", async () => {
+  it("draws only weight and karat on the second face", async () => {
     const context = {
       fillRect: vi.fn(),
       save: vi.fn(),
@@ -184,17 +184,17 @@ describe("inventory label raster", () => {
         height: 30,
         detailsFace: { left: 1, top: 17.5, orientation: "landscape" },
       };
-      await renderInventoryLabel(shortCode, layout, {
+      const details = {
         id: 1,
         weight: "5.230",
         karat: 21,
         making_per_gram: "6.5000",
-      });
+      };
+      await renderInventoryLabel(shortCode, layout, details);
       expect(context.translate).toHaveBeenCalledWith(88, 180);
       expect(context.fillText.mock.calls).toEqual([
-        ["5.23 g", 0, -23, 152],
-        ["21K", 0, 0, 152],
-        ["6.50 USD/g", 0, 23, 152],
+        ["5.23 g", 0, -12, 152],
+        ["21K", 0, 12, 152],
       ]);
     } finally {
       getContext.mockRestore();

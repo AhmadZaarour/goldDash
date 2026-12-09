@@ -164,10 +164,12 @@ export function InventoryLabelPrinter({
           `/inventory/label-details?${params}`,
           { signal: controller.signal },
         );
-        const byId = new Map(details.map((item) => [item.id, item]));
+        const byId = new Map(
+          details.map(({ id, weight, karat }) => [id, { id, weight, karat }]),
+        );
         jobs = jobs.map((job, index) => {
           const item = byId.get(items[index].id);
-          if (!item || item.making_per_gram == null) {
+          if (!item) {
             throw new Error("Piece details are unavailable for printing.");
           }
           return { ...job, details: item };

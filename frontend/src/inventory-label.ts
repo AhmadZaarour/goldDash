@@ -54,7 +54,6 @@ export type InventoryLabelDetails = {
   id: number;
   weight: string;
   karat: number;
-  making_per_gram: string | null;
 };
 
 export type InventoryLabelJob = {
@@ -192,16 +191,7 @@ function drawPieceDetails(
   face: DetailsFace,
   details: InventoryLabelDetails,
 ) {
-  if (details.making_per_gram == null) {
-    throw new Error("Piece details are unavailable for printing.");
-  }
-  const weight = new Decimal(details.weight);
-  const rate = new Decimal(details.making_per_gram);
-  const lines = [
-    `${weight.toFixed()} g`,
-    `${details.karat}K`,
-    `${rate.toFixed(Math.max(2, rate.decimalPlaces()))} USD/g`,
-  ];
+  const weight = new Decimal(details.weight).toFixed();
   const [width, height] = faceSize(face.orientation);
   context.save();
   context.translate(
@@ -213,9 +203,8 @@ function drawPieceDetails(
   context.font = "bold 18px sans-serif";
   context.textAlign = "center";
   context.textBaseline = "middle";
-  lines.forEach((line, index) =>
-    context.fillText(line, 0, (index - 1) * 23, 152),
-  );
+  context.fillText(`${weight} g`, 0, -12, 152);
+  context.fillText(`${details.karat}K`, 0, 12, 152);
   context.restore();
 }
 

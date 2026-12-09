@@ -339,6 +339,18 @@ const ar: Record<string, string> = {
     "القيمة النقدية بسعر الذهب عند الشراء، شاملة استحقاق الذهب ومصنعية المورد.",
   "Gold value at the current selling quote plus the piece’s making charge.":
     "قيمة الذهب بسعر البيع المعتمد حالياً مضافاً إليها مصنعية القطعة.",
+  "Delete workspace data": "حذف بيانات العمل",
+  "Delete business data across Factory and Showroom. Staff accounts are preserved.":
+    "احذف بيانات العمل في المصنع والمعرض مع الاحتفاظ بحسابات الموظفين.",
+  "Workspace data deleted": "تم حذف بيانات العمل",
+  "Photos awaiting deletion": "الصور التي تنتظر الحذف",
+  "Retry photo cleanup": "إعادة محاولة حذف الصور",
+  "This permanently deletes the catalog, inventory, purchases, production, sales, payments, cash records, business settings, and uploaded item photos for Factory and Showroom. Staff accounts are preserved.":
+    "سيتم حذف الكتالوج والمخزون والمشتريات والإنتاج والمبيعات والدفعات وسجلات الصندوق وإعدادات العمل وصور القطع المرفوعة في المصنع والمعرض نهائياً. تبقى حسابات الموظفين محفوظة.",
+  "Ask staff to stop entering data and verify a backup of the database and photo storage before continuing.":
+    "اطلب من الموظفين التوقف عن إدخال البيانات وتحقق من نسخة احتياطية لقاعدة البيانات وتخزين الصور قبل المتابعة.",
+  "Verified backup reference": "مرجع النسخة الاحتياطية التي تم التحقق منها",
+  "Current password": "كلمة المرور الحالية",
   "Development tools": "أدوات التطوير",
   "Clear business data from this disposable development database. Staff accounts and login access are preserved.":
     "امسح بيانات العمل من قاعدة بيانات التطوير المؤقتة. تبقى حسابات الموظفين وإمكانية تسجيل الدخول محفوظة.",

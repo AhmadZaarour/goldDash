@@ -110,6 +110,29 @@ Reset is disabled by default and remains disabled when `APP_ENVIRONMENT` is
 business data. This feature does not reset PostgreSQL/Redis services or delete
 `.env` settings. No data is cleared merely by enabling or displaying the button.
 
+## Delete workspace data
+
+Apply `uv run alembic upgrade head` to the target database. Set
+`WORKSPACE_DELETE_OWNER_ID` to the numeric ID of the designated active
+administrator in the API deployment settings and restart or redeploy the API.
+The owner can find their ID in the authenticated `GET /api/v1/auth/me` response.
+Leaving the setting unset disables this action.
+
+Tell staff to stop entering data. Create an off-system backup of the database
+and managed photo storage, verify that it can be restored, and keep its
+reference. GoldDash records the reference supplied by the owner.
+
+The owner can open **Delete workspace data** at the bottom of Overview, enter
+the backup reference and their current password, and type
+`DELETE WORKSPACE DATA`. This clears Factory, Showroom and unassigned business
+records together, including location and gold quote settings. Staff accounts,
+sessions, the schema and the deletion audit are preserved. Inventory numbers
+continue from their previous sequence to avoid reusing barcode IDs.
+
+GoldDash then deletes the managed photos recorded by the reset. If storage
+cleanup is interrupted, the owner can resume it from Overview. Unrelated
+storage objects and external image URLs are outside the deletion scope.
+
 ## Live prices and converted supplier debt
 
 The dashboard uses authenticated `/api/v1/gold-price`; allow backend HTTPS egress

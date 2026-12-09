@@ -12,6 +12,7 @@ import {
 import Decimal from "decimal.js";
 import { WorkspaceSummary } from "./operations";
 import { DevelopmentReset } from "./development";
+import { WorkspaceDataDeletion } from "./workspace-deletion";
 import { ShowroomReceipts } from "./factory";
 import { resizePhoto } from "./item-photo";
 import { ServiceSaleButton } from "./servicing";
@@ -275,6 +276,7 @@ export function Dashboard() {
         </div>
       </section>
       {can.admin && <DevelopmentReset />}
+      {can.admin && <WorkspaceDataDeletion />}
       <ErrorBox error={inv.error || suppliers.error || cash.error} />
     </>
   );

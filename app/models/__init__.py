@@ -36,6 +36,7 @@ from app.models.stockTransfer import StockTransferRecord
 from app.models.supplierLedger import SupplierLedgerEntry
 from app.models.suppliers import Supplier
 from app.models.user import User, UserRole
+from app.models.workspaceDeletion import WorkspaceDeletion
 
 __all__ = [
     "FactoryWeightLine",
@@ -77,4 +78,5 @@ __all__ = [
     "Supplier",
     "User",
     "UserRole",
+    "WorkspaceDeletion",
 ]

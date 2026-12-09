@@ -776,8 +776,8 @@ Financial and production corrections follow the associated workflow.
   original invoice and reverse its stock and financial effects.
 - Cash Drawer allows admins to correct standalone expenses, withdrawals and
   reconciliations. A closed drawer period must be reopened before changing a
-  cash amount or removing a cash movement in that period. Servicing corrects a
-  payment and its cash entry together.
+  cash amount, removing a cash movement, or adding a backdated cash entry in that
+  period. Servicing corrects a payment and its cash entry together.
 - Factory / Showroom account invoices and payments allow note changes and
   reversals. Factory production supports edits to references and notes. To
   correct weights or costs, reverse the affected operation and record it again.

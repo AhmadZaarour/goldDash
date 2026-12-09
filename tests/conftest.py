@@ -24,6 +24,7 @@ from app.main import app
 from app.models.user import User
 from app.services import (
     gold_price,
+    login_throttle,
     operations_service,
     purchase_service,
     sale_service,
@@ -98,6 +99,7 @@ async def isolate_test_state(
     await test_redis.flushdb()
     monkeypatch.setattr(session_service, "redis", test_redis)
     monkeypatch.setattr(gold_price, "redis", test_redis)
+    monkeypatch.setattr(login_throttle, "redis", test_redis)
     monkeypatch.setattr("app.main.redis", test_redis)
 
     try:

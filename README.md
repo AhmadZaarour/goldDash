@@ -24,7 +24,8 @@ uv run uvicorn app.main:app --reload
 Set a random SECRET_KEY in your local .env; do not use the example placeholder.
 No default administrator credentials are provided. Interactive API documentation
 is served at `/docs`, and the machine-readable contract at `/openapi.json`.
-`GET /health` checks the application; `/ready` checks PostgreSQL and Redis.
+`GET /health` checks the application process. `/ready` requires the expected
+Alembic revision in PostgreSQL and a working Redis connection.
 
 For a browser frontend, set CORS_ORIGINS to a JSON list of exact origins, for
 example `["http://localhost:5173"]`. The default is an empty list. Bearer tokens
@@ -64,10 +65,13 @@ See [CI setup and reports](docs/ci.md) for activation and debugging.
    they are not required by the deployed API.
 3. Take a database backup and verify restoration before upgrades. Run
    `uv run alembic upgrade head` once as the release migration step, then
-   `uv run alembic check`. Never use create_all for deployment.
+   `uv run alembic check`. Require HTTP 200 from the candidate release's `/ready`
+   before routing traffic to it.
 4. Run `uv run uvicorn app.main:app --host 0.0.0.0 --port 8000` behind an HTTPS
-   reverse proxy with request limits and login rate limiting. Use `/ready` for
-   readiness and `/health` for liveness. Keep database/Redis ports private.
+   reverse proxy with request limits. The API uses Redis to limit password
+   attempts per account and source address. Configure trusted proxy forwarding
+   so the server sees the client address. Use `/health` for liveness and keep
+   database and Redis ports private.
 5. Schedule PostgreSQL backups with retention and restore drills. Keep Redis
    private; losing refresh-token state logs users out and does not lose business
    transactions. If you restrict Redis commands through an ACL, allow `EVAL` for

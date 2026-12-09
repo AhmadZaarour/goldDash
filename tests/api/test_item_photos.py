@@ -62,6 +62,9 @@ async def test_invalid_photos_do_not_change_item_or_write_files(
     monkeypatch.setattr(settings, "item_image_dir", str(tmp_path))
     _, _, inventory = await create_purchase(client, test_session_factory)
     url = f"/api/v1/inventory/items/{inventory.json()['id']}/photo"
+    unsupported_photo = io.BytesIO()
+    Image.new("RGB", (32, 32), "white").save(unsupported_photo, "GIF")
+    assert (await client.post(url, content=unsupported_photo.getvalue())).status_code == 422
     assert (await client.post(url, content=b'<svg onload="alert(1)"></svg>')).status_code == 422
     assert (await client.post(url, content=b"x" * (10 * 1024 * 1024 + 1))).status_code == 413
     assert (await client.get("/api/v1/media/items/not-a-photo.jpg")).status_code == 404

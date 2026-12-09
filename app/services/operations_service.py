@@ -36,6 +36,7 @@ from app.models.operations import (
 )
 from app.schemas.inventory import InventoryItemCreate
 from app.schemas.operations import LegacyAssignCreate, OperationResult
+from app.services.cash_service import require_open_cash_period
 from app.services.gold_conversion import allocate_charge, grams24, purchase_factor
 from app.services.gold_price import effective_quote, get_quote, price_per_gram, require_fresh_quote
 from app.services.idempotency import claim_operation, complete_operation
@@ -146,6 +147,10 @@ async def capital(db, data, user_id, unit, kind):
             .limit(1)
         ):
             raise ValueError("This workspace already has balances; use an addition or adjustment")
+    effective_at = data.effective_at
+    if data.cash_usd:
+        effective_at = effective_at or datetime.now(UTC)
+        await require_open_cash_period(db, data.location_id, effective_at)
     await require_cash(db, unit, data.location_id, -data.cash_usd)
     seen, snapshots = set(), []
     for line in sorted(data.gold, key=lambda x: (x.purity_id, x.placement or unit)):
@@ -187,8 +192,8 @@ async def capital(db, data, user_id, unit, kind):
         amount=data.cash_usd,
         details={"gold": snapshots},
     )
-    if data.effective_at is not None:
-        doc.created_at = data.effective_at
+    if effective_at is not None:
+        doc.created_at = effective_at
     cash_entry(
         db,
         doc,

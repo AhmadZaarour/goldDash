@@ -28,9 +28,7 @@ logger = logging.getLogger(__name__)
 
 def normalize_photo(data: bytes) -> bytes:
     try:
-        with Image.open(io.BytesIO(data)) as source:
-            if source.format not in {"JPEG", "PNG", "WEBP"}:
-                raise HTTPException(415, "Choose a JPEG, PNG or WebP photo")
+        with Image.open(io.BytesIO(data), formats=("JPEG", "PNG", "WEBP")) as source:
             if source.width * source.height > 20_000_000:
                 raise HTTPException(413, "Photo dimensions are too large")
             image = ImageOps.exif_transpose(source).convert("RGBA")

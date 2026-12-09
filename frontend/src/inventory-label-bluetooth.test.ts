@@ -65,7 +65,7 @@ const settings: InventoryPrinterSettings = {
 const labels = [
   {
     barcode: "GI0123ABXZ",
-    details: { id: 1, weight: "5.230", karat: 21, making_per_gram: "6.50" },
+    details: { id: 1, weight: "5.230", karat: 21 },
   },
   { barcode: "GI5678JKMZ" },
   { barcode: "GI0123NPRT" },

@@ -146,7 +146,6 @@ describe("InventoryLabelPrinter", () => {
       id: 1,
       weight: "5.230",
       karat: 21,
-      making_per_gram: "6.50",
     };
     const request = vi.spyOn(api, "request").mockResolvedValue([details]);
     try {

@@ -1,4 +1,4 @@
-"""Delete business records across Factory and Showroom as the configured owner."""
+"""Delete business records across Factory and Showroom with administrator confirmation."""
 
 import asyncio
 from datetime import datetime
@@ -20,7 +20,7 @@ from app.core.config import settings
 from app.core.database import get_db
 from app.core.redis import redis
 from app.core.security import verify_password
-from app.models import InventoryItem, PhotoUpload, WorkspaceDeletion
+from app.models import InventoryItem, PhotoUpload, User, WorkspaceDeletion
 from app.services.item_photos_service import MEDIA_PATH, PHOTO_FILENAME, photo_is_referenced
 from app.services.photo_storage import delete_photo
 from app.services.workspace_deletion import business_table_names
@@ -72,12 +72,13 @@ class DeletionStatus(BaseModel):
     deletion: DeletionResult | None = None
 
 
-def require_workspace_owner(user: AdminUser) -> None:
-    if settings.workspace_delete_owner_id is None or user.id != settings.workspace_delete_owner_id:
-        raise HTTPException(403, "Workspace deletion requires the designated owner")
+def require_deletion_admin(user: AdminUser) -> User:
+    if not settings.enable_workspace_deletion:
+        raise HTTPException(403, "Workspace deletion is disabled")
+    return user
 
 
-Owner = Annotated[None, Depends(require_workspace_owner)]
+DeletionAdmin = Annotated[User, Depends(require_deletion_admin)]
 
 
 def deletion_result(deletion: WorkspaceDeletion) -> DeletionResult:
@@ -90,7 +91,7 @@ def deletion_result(deletion: WorkspaceDeletion) -> DeletionResult:
 
 @router.get("", response_model=DeletionStatus)
 async def deletion_status(user: AdminUser, db: Database) -> DeletionStatus:
-    if user.id != settings.workspace_delete_owner_id:
+    if not settings.enable_workspace_deletion:
         return DeletionStatus(enabled=False)
     deletion = await db.scalar(
         select(WorkspaceDeletion)
@@ -103,7 +104,7 @@ async def deletion_status(user: AdminUser, db: Database) -> DeletionStatus:
     return DeletionStatus(enabled=True, deletion=deletion_result(deletion) if deletion else None)
 
 
-async def confirm_owner_password(password: SecretStr, user: AdminUser) -> None:
+async def confirm_admin_password(password: SecretStr, user: AdminUser) -> None:
     value = password.get_secret_value()
     if not 1 <= len(value) <= 1024:
         raise HTTPException(400, "Enter your current password")
@@ -143,13 +144,13 @@ async def managed_photo_names(request: Request, db: AsyncSession) -> list[str]:
 
 @router.post("/delete", response_model=DeletionResult)
 async def delete_workspace_data(
-    data: DeleteRequest, request: Request, db: Database, user: AdminUser, owner: Owner
+    data: DeleteRequest, request: Request, db: Database, user: DeletionAdmin
 ) -> DeletionResult:
     previous = await db.get(WorkspaceDeletion, data.request_id)
     if previous is not None:
         return deletion_result(previous)
 
-    await confirm_owner_password(data.password, user)
+    await confirm_admin_password(data.password, user)
     names = business_table_names(db)
     try:
         await db.execute(text("SET LOCAL lock_timeout = '5s'"))
@@ -178,7 +179,7 @@ async def delete_workspace_data(
 
 
 @router.post("/{deletion_id}/photos", response_model=DeletionResult)
-async def clean_up_photos(deletion_id: UUID, db: Database, owner: Owner) -> DeletionResult:
+async def clean_up_photos(deletion_id: UUID, db: Database, user: DeletionAdmin) -> DeletionResult:
     deletion = await db.get(WorkspaceDeletion, deletion_id, with_for_update=True)
     if deletion is None:
         raise HTTPException(404, "Workspace deletion record not found")

@@ -1,6 +1,7 @@
 from pydantic import EmailStr, TypeAdapter, ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.concurrency import run_in_threadpool
 
 from app.core.security import (
     create_access_token,
@@ -9,6 +10,7 @@ from app.core.security import (
 )
 from app.models.user import User, UserRole, workspace_for_role
 from app.schemas.user import UserCreate
+from app.services.login_throttle import clear_account_attempts, limit_account
 
 email_address = TypeAdapter(EmailStr)
 
@@ -77,12 +79,12 @@ async def authenticate_user(
     if user is None or not user.is_active:
         return None
 
-    if not verify_password(
-        password,
-        user.password_hash,
-    ):
+    # Email and username both resolve to the same rate limit.
+    await limit_account(user.id)
+    if not await run_in_threadpool(verify_password, password, user.password_hash):
         return None
 
+    await clear_account_attempts(user.id)
     return user
 
 

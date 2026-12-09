@@ -1,4 +1,7 @@
+from pathlib import Path
+
 import pytest
+from alembic.script import ScriptDirectory
 from httpx import ASGITransport, AsyncClient
 from redis.exceptions import RedisError
 
@@ -6,6 +9,7 @@ from app.core.config import settings
 from app.main import create_app
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
+MIGRATIONS = Path(__file__).resolve().parents[2] / "alembic"
 
 
 async def test_cors_allows_only_configured_origins_and_exposes_pagination():
@@ -47,6 +51,19 @@ async def test_cors_allows_only_configured_origins_and_exposes_pagination():
         )
         assert put.status_code == 200
         assert put.headers["access-control-allow-origin"] == "http://localhost:5173"
+
+
+async def test_readiness_requires_current_migration(client, monkeypatch):
+    import app.main
+
+    migrations = ScriptDirectory(str(MIGRATIONS))
+    assert app.main.EXPECTED_SCHEMA_REVISION == migrations.get_current_head()
+    assert (await client.get("/ready")).json() == {"status": "ready"}
+
+    monkeypatch.setattr(app.main, "EXPECTED_SCHEMA_REVISION", "another-revision")
+    response = await client.get("/ready")
+    assert response.status_code == 503
+    assert response.json() == {"detail": "Database schema does not match the application"}
 
 
 async def test_readiness_detects_redis_failure(client, monkeypatch):

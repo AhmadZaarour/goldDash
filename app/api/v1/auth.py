@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.authorization import AdminUser
@@ -18,6 +18,7 @@ from app.services.auth_service import (
     create_access_token_for_user,
     create_user,
 )
+from app.services.login_throttle import limit_source
 from app.services.session_service import (
     create_refresh_session,
     get_refresh_user_id,
@@ -55,9 +56,11 @@ async def register(
 )
 async def login(
     data: LoginRequest,
+    request: Request,
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> TokenResponse:
 
+    await limit_source(request.client.host if request.client else "unknown")
     user = await authenticate_user(
         db,
         data.password,

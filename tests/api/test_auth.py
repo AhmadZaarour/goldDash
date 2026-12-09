@@ -6,6 +6,7 @@ from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.schemas.auth import TokenResponse
+from app.services import login_throttle
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
@@ -84,6 +85,43 @@ async def test_login_rejects_invalid_password(client: AsyncClient):
     assert response.status_code == 401
     assert response.json() == {"detail": "Invalid email or password"}
     assert response.headers["www-authenticate"] == "Bearer"
+
+
+async def test_login_limit_is_shared_by_account_aliases(client, monkeypatch):
+    monkeypatch.setattr(login_throttle, "ACCOUNT_LIMIT", 1)
+    payload = await register_user(client)
+    rejected = await client.post(
+        "/api/v1/auth/login", json={"email": payload["email"], "password": "incorrect"}
+    )
+    assert rejected.status_code == 401
+
+    limited = await client.post(
+        "/api/v1/auth/login",
+        json={"username": payload["username"], "password": payload["password"]},
+    )
+    assert limited.status_code == 429
+    assert 1 <= int(limited.headers["Retry-After"]) <= login_throttle.ACCOUNT_WINDOW_SECONDS
+
+    another = await register_user(client)
+    login = await client.post(
+        "/api/v1/auth/login",
+        json={"identifier": another["username"], "password": another["password"]},
+    )
+    assert login.status_code == 200
+
+
+async def test_login_source_limit_also_counts_unknown_accounts(client, monkeypatch):
+    monkeypatch.setattr(login_throttle, "SOURCE_LIMIT", 1)
+    rejected = await client.post(
+        "/api/v1/auth/login", json={"identifier": "unknown-staff", "password": "incorrect"}
+    )
+    assert rejected.status_code == 401
+    payload = await register_user(client)
+    limited = await client.post(
+        "/api/v1/auth/login",
+        json={"identifier": payload["username"], "password": payload["password"]},
+    )
+    assert limited.status_code == 429
 
 
 async def test_login_prioritizes_the_email_account_for_an_ambiguous_identifier(client: AsyncClient):

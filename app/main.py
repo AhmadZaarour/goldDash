@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.router import api_router
 from app.core.config import Settings, settings
-from app.core.database import get_db
+from app.core.database import EXPECTED_SCHEMA_REVISION, get_db
 from app.core.redis import redis
 from app.core.workspace import in_workspace
 
@@ -59,7 +59,9 @@ def create_app(config: Settings | None = None) -> FastAPI:
     @application.get("/ready")
     async def readiness(db: AsyncSession = Depends(get_db)) -> dict[str, str]:
         try:
-            await db.execute(text("SELECT 1"))
+            revisions = set(await db.scalars(text("SELECT version_num FROM alembic_version")))
+            if revisions != {EXPECTED_SCHEMA_REVISION}:
+                raise HTTPException(503, "Database schema does not match the application")
             await redis.ping()
         except (SQLAlchemyError, RedisError) as error:
             raise HTTPException(503, "A required service is unavailable") from error

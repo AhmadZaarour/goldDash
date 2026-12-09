@@ -10,6 +10,9 @@ from sqlalchemy.pool import NullPool
 
 from app.core.config import settings
 
+# Kept in sync with the Alembic head by the readiness regression test.
+EXPECTED_SCHEMA_REVISION = "m12026workspacedeletion"
+
 engine = create_async_engine(
     settings.database_url,
     echo=settings.debug,

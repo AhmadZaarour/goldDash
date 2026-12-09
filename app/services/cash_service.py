@@ -43,18 +43,23 @@ async def lock_cash_drawer(db: Database, location_id: int) -> None:
 
 
 async def require_unreconciled_entry(db: Database, entry: CashEntry) -> None:
+    await require_open_cash_period(db, entry.location_id, entry.created_at)
+
+
+async def require_open_cash_period(db: Database, location_id: int, effective_at: datetime) -> None:
+    # Callers hold the location lock shared with reconciliation creation and correction.
     closed = await db.scalar(
         select(CashReconciliation.id)
         .where(
-            CashReconciliation.location_id == entry.location_id,
+            CashReconciliation.location_id == location_id,
             CashReconciliation.voided_at.is_(None),
-            CashReconciliation.from_at <= entry.created_at,
-            CashReconciliation.to_at > entry.created_at,
+            CashReconciliation.from_at <= effective_at,
+            CashReconciliation.to_at > effective_at,
         )
         .limit(1)
     )
     if closed is not None:
-        raise HTTPException(409, "Void the reconciliation before correcting cash in this period")
+        raise HTTPException(409, "Void the reconciliation before changing cash in this period")
 
 
 def reconciliation_totals(

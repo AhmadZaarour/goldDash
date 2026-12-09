@@ -114,9 +114,8 @@ and is disabled for Blob storage.
 4. Run `uv run python -m app.cli` interactively to create the first administrator.
    No default password or publicly exposed bootstrap endpoint is provided.
 5. Deploy the prepared commit to Vercel. `/health` should return
-   `{"status":"ok"}` and `/ready` should return `{"status":"ready"}`. The latter
-   confirms database/Redis connectivity, not schema initialization; migrations are
-   still a separate required step.
+   `{"status":"ok"}`. Require a 200 from `/ready` before promoting the deployment.
+   It checks that PostgreSQL is at the expected Alembic revision and Redis is reachable.
 6. Create the frontend project with root `frontend/`, Vite, Node 24, build
    `npm run build`, output `dist`, and `VITE_API_BASE_URL` set to the backend's HTTPS
    origin (without `/api/v1`). `frontend/vercel.json` rewrites frontend routes to

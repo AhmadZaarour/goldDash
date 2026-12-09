@@ -377,6 +377,12 @@ async def test_production_internal_sale_customer_sale_and_payment(
     assert sale_cost.status_code == 200, sale_cost.text
     assert Decimal(sale_cost.json()["base_gold_24k"]) == Decimal("3.769")
     assert Decimal(sale_cost.json()["base_making_usd"]) == Decimal("10")
+    labels = await client.get(
+        "/api/v1/inventory/label-details", params={"item_id": item_id}, headers=header("showroom")
+    )
+    assert labels.status_code == 200, labels.text
+    label = labels.json()[0]
+    assert Decimal(label["making_per_gram"]) == Decimal("10") / Decimal(label["weight"])
     assert (await client.get(sale_cost_url, headers=header("factory"))).status_code == 404
     assert (
         await client.get(f"/api/v1/inventory/items/{item_id}", headers=header("factory"))

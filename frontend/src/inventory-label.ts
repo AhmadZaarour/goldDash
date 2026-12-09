@@ -1,3 +1,4 @@
+import Decimal from "decimal.js";
 import { isGeneratedInventoryBarcode } from "./barcode-camera";
 
 const DOTS_PER_MM = 8;
@@ -41,15 +42,36 @@ export function inventoryLabelCode({
     : barcode;
 }
 
+type FaceOrientation = "landscape" | "portrait";
+
+type DetailsFace = {
+  left: number;
+  top: number;
+  orientation: FaceOrientation;
+};
+
+export type InventoryLabelDetails = {
+  id: number;
+  weight: string;
+  karat: number;
+  making_per_gram: string | null;
+};
+
+export type InventoryLabelJob = {
+  barcode: string;
+  details?: InventoryLabelDetails;
+};
+
 export type InventoryLabelLayout = {
   width: number;
   height: number;
   faceLeft: number;
   faceTop: number;
-  faceOrientation: "landscape" | "portrait";
+  faceOrientation: FaceOrientation;
+  detailsFace?: DetailsFace;
 };
 
-function faceSize(orientation: InventoryLabelLayout["faceOrientation"]) {
+function faceSize(orientation: FaceOrientation) {
   return orientation === "landscape" ? [20, 10] : [10, 20];
 }
 
@@ -90,10 +112,32 @@ export function validateInventoryLabelLayout(
   }
   const [faceWidth, faceHeight] = faceSize(faceOrientation);
   const barcode = barcodeBounds(layout);
+  if (
+    faceLeft + faceWidth > width ||
+    faceTop + faceHeight > height ||
+    barcode.left + barcode.width > PRINTHEAD_WIDTH_MM * DOTS_PER_MM
+  ) {
+    return false;
+  }
+
+  const face = layout.detailsFace;
+  if (!face) return true;
+  if (
+    ![face.left, face.top].every(Number.isFinite) ||
+    face.left < 0 ||
+    face.top < 0 ||
+    (face.orientation !== "landscape" && face.orientation !== "portrait")
+  ) {
+    return false;
+  }
+  const [detailsWidth, detailsHeight] = faceSize(face.orientation);
   return (
-    faceLeft + faceWidth <= width &&
-    faceTop + faceHeight <= height &&
-    barcode.left + barcode.width <= PRINTHEAD_WIDTH_MM * DOTS_PER_MM
+    face.left + detailsWidth <= Math.min(width, PRINTHEAD_WIDTH_MM) &&
+    face.top + detailsHeight <= height &&
+    (face.left + detailsWidth <= faceLeft ||
+      face.left >= faceLeft + faceWidth ||
+      face.top + detailsHeight <= faceTop ||
+      face.top >= faceTop + faceHeight)
   );
 }
 
@@ -106,7 +150,7 @@ export async function rasterizeInventoryLabel(
     throw new Error("Only generated inventory barcodes can be printed.");
   }
   if (!validateInventoryLabelLayout(layout)) {
-    throw new Error("The printable face must fit inside the label.");
+    throw new Error("The label must fit inside the full tag.");
   }
   const [{ default: JsBarcode }, { BitMatrix }] = await Promise.all([
     import("jsbarcode"),
@@ -143,9 +187,42 @@ export async function rasterizeInventoryLabel(
   return raster;
 }
 
+function drawPieceDetails(
+  context: CanvasRenderingContext2D,
+  face: DetailsFace,
+  details: InventoryLabelDetails,
+) {
+  if (details.making_per_gram == null) {
+    throw new Error("Piece details are unavailable for printing.");
+  }
+  const weight = new Decimal(details.weight);
+  const rate = new Decimal(details.making_per_gram);
+  const lines = [
+    `${weight.toFixed()} g`,
+    `${details.karat}K`,
+    `${rate.toFixed(Math.max(2, rate.decimalPlaces()))} USD/g`,
+  ];
+  const [width, height] = faceSize(face.orientation);
+  context.save();
+  context.translate(
+    Math.round((face.left + width / 2) * DOTS_PER_MM),
+    Math.round((face.top + height / 2) * DOTS_PER_MM),
+  );
+  if (face.orientation === "portrait") context.rotate(Math.PI / 2);
+  context.fillStyle = "#000";
+  context.font = "bold 18px sans-serif";
+  context.textAlign = "center";
+  context.textBaseline = "middle";
+  lines.forEach((line, index) =>
+    context.fillText(line, 0, (index - 1) * 23, 152),
+  );
+  context.restore();
+}
+
 export async function renderInventoryLabel(
   barcode: string,
   layout: InventoryLabelLayout,
+  details?: InventoryLabelDetails,
 ): Promise<HTMLCanvasElement> {
   const raster = await rasterizeInventoryLabel(barcode, layout);
   const canvas = document.createElement("canvas");
@@ -164,6 +241,11 @@ export async function renderInventoryLabel(
         if (raster.get(x, y)) context.fillRect(x, y, 1, 1);
       }
     }
+  }
+  if (layout.detailsFace) {
+    if (!details)
+      throw new Error("Piece details are unavailable for printing.");
+    drawPieceDetails(context, layout.detailsFace, details);
   }
   return canvas;
 }

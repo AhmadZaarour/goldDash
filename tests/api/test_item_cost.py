@@ -59,6 +59,16 @@ async def test_purchase_base_cost_is_automatic_and_fixed_through_resale(
     assert item_detail["base_cost_usd"] == expected
     assert item_detail["base_gold_24k"] is None
     assert Decimal(item_detail["base_making_usd"]) == Decimal("7.777") * Decimal(making)
+    label = await client.get(
+        "/api/v1/inventory/label-details", params={"item_id": inventory["id"]}, headers=cashier
+    )
+    assert label.status_code == 200, label.text
+    details = label.json()[0]
+    assert details["id"] == inventory["id"]
+    assert Decimal(details["weight"]) == Decimal(grams)
+    assert Decimal(details["making_per_gram"]) == Decimal(making)
+    purity = await client.get(f"/api/v1/goldpurities/{inventory['purity_id']}")
+    assert details["karat"] == purity.json()["karat"]
     sale = await client.post(
         "/api/v1/sales/item",
         json={

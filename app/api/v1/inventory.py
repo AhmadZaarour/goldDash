@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response,
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.authorization import AdminUser
+from app.core.authorization import AdminUser, CashierUser
 from app.core.database import get_db
 from app.core.pagination import paginate
 from app.models import InventoryMovement, InventoryStock, Product, PurchaseItem
@@ -14,10 +14,12 @@ from app.schemas.inventory import (
     InventoryItemImageUpdate,
     InventoryItemResponse,
     InventoryItemSaleCostResponse,
+    InventoryLabelDetails,
     InventoryMovementResponse,
     InventoryStockResponse,
 )
 from app.services.inventory_service import (
+    get_inventory_label_details,
     get_item,
     get_item_cost_components,
     get_movement,
@@ -42,6 +44,15 @@ async def require_inventory_item(db: AsyncSession, item_id: int) -> InventoryIte
             detail="item not found",
         )
     return item
+
+
+@router.get("/label-details", response_model=list[InventoryLabelDetails])
+async def inventory_label_details(
+    item_id: Annotated[list[int], Query(min_length=1, max_length=100)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+    user: CashierUser,
+) -> list[InventoryLabelDetails]:
+    return await get_inventory_label_details(db, item_id)
 
 
 @router.get("/items/{item_id}", response_model=InventoryItemResponse)

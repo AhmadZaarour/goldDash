@@ -40,6 +40,26 @@ describe("inventory label layouts", () => {
     ).toBe(true);
   });
 
+  it("keeps the second face on the stock and away from the barcode face", () => {
+    const layout = { ...landscape, width: 48, height: 30 };
+    const second = { left: 3.5, top: 15, orientation: "landscape" } as const;
+    expect(
+      validateInventoryLabelLayout({ ...layout, detailsFace: second }),
+    ).toBe(true);
+    expect(
+      validateInventoryLabelLayout({
+        ...layout,
+        detailsFace: { ...second, top: 13.875 },
+      }),
+    ).toBe(false);
+    expect(
+      validateInventoryLabelLayout({
+        ...layout,
+        detailsFace: { ...second, left: 28.125 },
+      }),
+    ).toBe(false);
+  });
+
   it.each([
     { width: 19.875 },
     { width: 82.125 },
@@ -145,6 +165,41 @@ describe("inventory label raster", () => {
       );
     },
   );
+
+  it("draws weight, karat, and USD per gram on the second face", async () => {
+    const context = {
+      fillRect: vi.fn(),
+      save: vi.fn(),
+      restore: vi.fn(),
+      translate: vi.fn(),
+      fillText: vi.fn(),
+    };
+    const getContext = vi
+      .spyOn(HTMLCanvasElement.prototype, "getContext")
+      .mockReturnValue(context as unknown as CanvasRenderingContext2D);
+    try {
+      const layout: InventoryLabelLayout = {
+        ...landscape,
+        width: 48,
+        height: 30,
+        detailsFace: { left: 1, top: 17.5, orientation: "landscape" },
+      };
+      await renderInventoryLabel(shortCode, layout, {
+        id: 1,
+        weight: "5.230",
+        karat: 21,
+        making_per_gram: "6.5000",
+      });
+      expect(context.translate).toHaveBeenCalledWith(88, 180);
+      expect(context.fillText.mock.calls).toEqual([
+        ["5.23 g", 0, -23, 152],
+        ["21K", 0, 0, 152],
+        ["6.50 USD/g", 0, 23, 152],
+      ]);
+    } finally {
+      getContext.mockRestore();
+    }
+  });
 
   it("draws only black dots over an opaque white carrier", async () => {
     const fills: Array<[string, ...number[]]> = [];

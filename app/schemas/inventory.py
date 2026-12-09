@@ -72,6 +72,13 @@ class InventoryItemSaleCostResponse(InventoryItemResponse):
     base_making_usd: Decimal
 
 
+class InventoryLabelDetails(BaseModel):
+    id: int
+    weight: Decimal
+    karat: int
+    making_per_gram: Decimal | None
+
+
 class InventoryStockResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

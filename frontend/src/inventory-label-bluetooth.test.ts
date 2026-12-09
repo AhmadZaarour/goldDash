@@ -62,7 +62,14 @@ const settings: InventoryPrinterSettings = {
   paper: "gaps",
   density: 3,
 };
-const codes = ["GI0123ABXZ", "GI5678JKMZ", "GI0123NPRT"];
+const labels = [
+  {
+    barcode: "GI0123ABXZ",
+    details: { id: 1, weight: "5.230", karat: 21, making_per_gram: "6.50" },
+  },
+  { barcode: "GI5678JKMZ" },
+  { barcode: "GI0123NPRT" },
+];
 
 function printTask(prefix: string, history: string[] = []) {
   function action(name: string) {
@@ -130,7 +137,7 @@ describe("inventory label Bluetooth printing", () => {
       busy: false,
     });
     await expect(
-      printer.printInventoryLabels(codes, settings, vi.fn()),
+      printer.printInventoryLabels(labels, settings, vi.fn()),
     ).rejects.toThrow();
     expect(mocks.newPrintTask).not.toHaveBeenCalled();
   });
@@ -154,19 +161,23 @@ describe("inventory label Bluetooth printing", () => {
       mocks.startHeartbeat.mockImplementation(() => history.push("resume"));
       await printer.connectPrinter();
 
-      await printer.printInventoryLabels(codes.slice(0, 2), settings, (count) =>
-        history.push(`confirmed:${count}`),
+      await printer.printInventoryLabels(
+        labels.slice(0, 2),
+        settings,
+        (count) => history.push(`confirmed:${count}`),
       );
 
       expect(mocks.renderInventoryLabel).toHaveBeenNthCalledWith(
         1,
-        codes[0],
+        labels[0].barcode,
         settings,
+        labels[0].details,
       );
       expect(mocks.renderInventoryLabel).toHaveBeenNthCalledWith(
         2,
-        codes[1],
+        labels[1].barcode,
         settings,
+        undefined,
       );
       expect(mocks.encodeCanvas).toHaveBeenCalledWith(
         canvas,
@@ -213,12 +224,12 @@ describe("inventory label Bluetooth printing", () => {
     await printer.connectPrinter();
 
     const confirmed = vi.fn();
-    const printed = printer.printInventoryLabels(codes, settings, confirmed);
+    const printed = printer.printInventoryLabels(labels, settings, confirmed);
     await awaitingStatus.promise;
     expect(printer.getPrinterState()).toEqual({ connected: true, busy: true });
     expect(confirmed).toHaveBeenCalledExactlyOnceWith(1);
     await expect(
-      printer.printInventoryLabels([codes[2]], settings, vi.fn()),
+      printer.printInventoryLabels([labels[2]], settings, vi.fn()),
     ).rejects.toThrow();
 
     const failed = expect(printed).rejects.toThrow(/Check the printer/);
@@ -242,7 +253,7 @@ describe("inventory label Bluetooth printing", () => {
     await printer.connectPrinter();
     const confirmed = vi.fn();
     await expect(
-      printer.printInventoryLabels(codes, settings, confirmed),
+      printer.printInventoryLabels(labels, settings, confirmed),
     ).rejects.toThrow(/Check the printer/);
     expect(confirmed).toHaveBeenCalledExactlyOnceWith(1);
     expect(mocks.newPrintTask).toHaveBeenCalledTimes(1);

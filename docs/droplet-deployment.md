@@ -47,8 +47,9 @@ sudo cat /etc/ssh/ssh_host_ed25519_key.pub
 
 ## Configure GitHub Actions
 
-In **Settings → Environments**, create `golddash-production` and allow deployments
-from the `test` branch. Add these environment settings.
+In **Settings → Environments**, select or create a client environment such as
+`lamsah`. Allow deployments from the `test` branch and add these settings to that
+environment.
 
 | Setting | Type | Value |
 | --- | --- | --- |
@@ -59,12 +60,12 @@ from the `test` branch. Add these environment settings.
 ## Run a release
 
 Back up PostgreSQL and item photos before a release that changes the schema.
-In **Actions → CI → Run workflow**, select `test`, enable the deploy input, and
-run the workflow. You can also dispatch it from a local checkout with the GitHub
-CLI.
+In **Actions → CI → Run workflow**, select `test`, enable deployment, and choose
+the client environment. You can also dispatch it from a local checkout with the
+GitHub CLI.
 
 ```bash
-gh workflow run ci.yml --ref test -f deploy=true
+gh workflow run ci.yml --ref test -f deploy=true -f target_environment=lamsah
 ```
 
 The deployment runs after all CI checks pass. The Droplet checks that the tested

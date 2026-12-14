@@ -10,12 +10,18 @@ on:
         description: Deploy the tested test branch commit to the DigitalOcean Droplet
         type: boolean
         default: false
+      target_environment:
+        description: Client environment to deploy to when deployment is enabled
+        type: environment
+        required: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}${{ inputs.deploy && '-deploy' || '' }}
+  group: >-
+    ${{ format('{0}-{1}{2}', github.workflow, github.event.pull_request.number || github.ref,
+        inputs.deploy && format('-deploy-{0}', inputs.target_environment) || '') }}
   cancel-in-progress: ${{ !inputs.deploy }}
 
 env:
@@ -194,14 +200,25 @@ jobs:
             exit 1
           fi
           echo "All CI checks passed."
+      - name: Validate the deployment selection
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy }}
+        env:
+          TARGET_ENVIRONMENT: ${{ inputs.target_environment }}
+        run: |
+          if [[ "$GITHUB_REF" != 'refs/heads/test' || -z "$TARGET_ENVIRONMENT" ]]; then
+            echo 'To deploy, select the test branch and choose a client environment.' >&2
+            exit 1
+          fi
 
   deploy-droplet:
     name: Deploy to DigitalOcean
     needs: ci-passed
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy && github.ref == 'refs/heads/test' }}
+    if: >-
+      ${{ github.event_name == 'workflow_dispatch' && inputs.deploy &&
+          github.ref == 'refs/heads/test' && inputs.target_environment != '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    environment: golddash-production
+    environment: ${{ inputs.target_environment }}
     permissions:
       actions: read
     defaults:
@@ -224,7 +241,7 @@ jobs:
           DEPLOY_KEY: ${{ secrets.GOLDDASH_DEPLOY_SSH_KEY }}
         run: |
           if [[ ! "$DEPLOY_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ || -z "$DEPLOY_KNOWN_HOSTS" || -z "$DEPLOY_KEY" ]]; then
-            echo 'Configure the host, known hosts and SSH key in the golddash-production environment.' >&2
+            echo 'Configure the host, known hosts and SSH key in the selected GitHub environment.' >&2
             exit 1
           fi
           umask 077

@@ -5,13 +5,18 @@ on:
     branches: [test, test-features, main, master]
   pull_request:
   workflow_dispatch:
+    inputs:
+      deploy:
+        description: Deploy the tested test branch commit to the DigitalOcean Droplet
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}${{ inputs.deploy && '-deploy' || '' }}
+  cancel-in-progress: ${{ !inputs.deploy }}
 
 env:
   CI: "true"
@@ -189,3 +194,54 @@ jobs:
             exit 1
           fi
           echo "All CI checks passed."
+
+  deploy-droplet:
+    name: Deploy to DigitalOcean
+    needs: ci-passed
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy && github.ref == 'refs/heads/test' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: golddash-production
+    permissions:
+      actions: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Download the frontend built by this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" \
+            --name frontend-build --dir "$RUNNER_TEMP/golddash-web"
+          test -f "$RUNNER_TEMP/golddash-web/index.html"
+          tar -czf "$RUNNER_TEMP/golddash-web.tar.gz" -C "$RUNNER_TEMP/golddash-web" .
+
+      - name: Deploy the validated commit and frontend
+        env:
+          DEPLOY_HOST: ${{ vars.GOLDDASH_HOST }}
+          DEPLOY_KNOWN_HOSTS: ${{ vars.GOLDDASH_SSH_KNOWN_HOSTS }}
+          DEPLOY_KEY: ${{ secrets.GOLDDASH_DEPLOY_SSH_KEY }}
+        run: |
+          if [[ ! "$DEPLOY_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ || -z "$DEPLOY_KNOWN_HOSTS" || -z "$DEPLOY_KEY" ]]; then
+            echo 'Configure the host, known hosts and SSH key in the golddash-production environment.' >&2
+            exit 1
+          fi
+          umask 077
+          ssh_dir=$(mktemp -d)
+          trap 'rm -rf -- "$ssh_dir"' EXIT
+          printf '%s\n' "$DEPLOY_KEY" > "$ssh_dir/key"
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$ssh_dir/known_hosts"
+          { printf '%s\n' "$GITHUB_SHA"; cat "$RUNNER_TEMP/golddash-web.tar.gz"; } |
+            ssh -F /dev/null -T -i "$ssh_dir/key" -o IdentitiesOnly=yes \
+              -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 \
+              -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
+              -o UserKnownHostsFile="$ssh_dir/known_hosts" "golddash-deploy@$DEPLOY_HOST"
+
+      - name: Confirm HTTPS serves the release
+        env:
+          DEPLOY_HOST: ${{ vars.GOLDDASH_HOST }}
+        run: |
+          curl -fsS --max-time 15 "https://$DEPLOY_HOST/ready"
+          curl -fsS --max-time 15 "https://$DEPLOY_HOST/" -o "$RUNNER_TEMP/golddash-live.html"
+          cmp "$RUNNER_TEMP/golddash-web/index.html" "$RUNNER_TEMP/golddash-live.html"

@@ -9,7 +9,7 @@ from pydantic import BaseModel
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.workspace import active_unit, in_workspace
+from app.core.workspace import active_unit, in_workspace, require_both
 from app.models import (
     CashEntry,
     FinishedGoldLot,
@@ -757,6 +757,8 @@ async def reverse_operation(db, operation_id, note, user_id, unit):
     original = await db.get(OperationDocument, operation_id)
     if original is None or unit not in {original.unit, original.other_unit}:
         raise ValueError("Operation not found in this workspace")
+    if original.other_unit is not None:
+        require_both()
     if original.kind == "finished_opening":
         from app.services.factory_service import reverse_seed
 

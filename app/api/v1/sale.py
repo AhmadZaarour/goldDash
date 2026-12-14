@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.authorization import AdminUser, CashierUser
 from app.core.database import get_db
 from app.core.pagination import paginate
-from app.core.workspace import require_workspace
+from app.core.workspace import require_factory_enabled, require_showroom_enabled, require_workspace
 from app.models.sales import Sale
 from app.schemas.sales import (
     SaleCreate,
@@ -34,6 +34,7 @@ router = APIRouter(
 
 @router.post(
     "/item",
+    dependencies=[Depends(require_showroom_enabled)],
     response_model=SaleResponse,
     status_code=status.HTTP_201_CREATED,
 )
@@ -75,6 +76,7 @@ async def create_sale_endpoint(
 
 @router.post(
     "/stock",
+    dependencies=[Depends(require_factory_enabled)],
     response_model=SaleResponse,
     status_code=status.HTTP_201_CREATED,
 )
@@ -156,6 +158,7 @@ async def get_sale_items_endpoint(
 
 @router.get(
     "/stock/{sale_id}",
+    dependencies=[Depends(require_factory_enabled)],
     response_model=SaleStockResponse,
 )
 async def get_sale_stock_endpoint(

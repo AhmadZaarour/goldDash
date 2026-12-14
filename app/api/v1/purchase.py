@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.authorization import AdminUser, CashierUser
 from app.core.database import get_db
 from app.core.pagination import paginate
+from app.core.workspace import require_showroom_enabled
 from app.models.purchase import Purchase
 from app.schemas.purchases import (
     CustomerBulkPurchaseCreate,
@@ -36,6 +37,7 @@ router = APIRouter(
 
 @router.post(
     "/item",
+    dependencies=[Depends(require_showroom_enabled)],
     response_model=PurchaseResponse,
     status_code=status.HTTP_201_CREATED,
 )
@@ -163,6 +165,7 @@ async def list_records(
 
 @router.get(
     "/items/{purchase_id}",
+    dependencies=[Depends(require_showroom_enabled)],
     response_model=list[PurchaseItemResponse],
 )
 async def get_purchase_items_endpoint(

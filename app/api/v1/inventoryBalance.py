@@ -1,4 +1,4 @@
-from typing import Annotated, Literal
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import select
@@ -8,6 +8,7 @@ from app.core.database import get_db
 from app.core.pagination import paginate
 from app.models.inventoryBalance import InventoryBalance
 from app.schemas.inventoryBalance import InventoryBalanceResponse
+from app.schemas.placement import Placement
 from app.services.inventoryBalance_service import (
     get_inventory_balance,
 )
@@ -46,7 +47,7 @@ async def get_balances_endpoint(
     offset: int = Query(0, ge=0),
     location_id: int | None = Query(None, gt=0),
     purity_id: int | None = Query(None, gt=0),
-    placement: Literal["factory", "showroom"] | None = None,
+    placement: Placement | None = None,
 ) -> list[InventoryBalanceResponse]:
     statement = select(InventoryBalance)
     for column, value in [

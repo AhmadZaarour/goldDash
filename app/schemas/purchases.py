@@ -4,6 +4,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, model_validator
 
+from app.schemas.placement import Placement, default_placement
+
 
 class PurchaseLineCreate(BaseModel):
     image_url: HttpUrl | None = Field(default=None, max_length=2048)
@@ -136,6 +138,6 @@ class CustomerBulkPurchaseCreate(BaseModel):
     invoice_number: str | None = Field(default=None, max_length=50)
     notes: str | None = Field(default=None, max_length=200)
     product_id: int = Field(gt=0)
-    placement: Literal["factory", "showroom"] = "factory"
+    placement: Placement = Field(default_factory=default_placement)
     weight: Decimal = Field(gt=0, decimal_places=3, max_digits=12)
     paid_usd: Decimal = Field(ge=0, decimal_places=2, max_digits=14)

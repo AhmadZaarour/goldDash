@@ -52,7 +52,7 @@ import {
   type Row,
 } from "./api";
 import { useLanguage } from "./i18n";
-import { useCan, useUser, useWorkspace } from "./session";
+import { useCan, useUser, useWorkspace, useWorkspaceMode } from "./session";
 import {
   DataList,
   DeleteRecordButton,
@@ -182,6 +182,7 @@ export function Photo({ url }: { url: unknown }) {
 }
 
 export function Dashboard() {
+  const mode = useWorkspaceMode();
   const workspace = useWorkspace();
   const { t } = useLanguage();
   const u = useUser();
@@ -189,6 +190,7 @@ export function Dashboard() {
   const [loc, setLoc] = useLocationChoice();
   const inv = useQuery({
     queryKey: ["list", "dashboard-inventory"],
+    enabled: mode !== "factory",
     queryFn: () => list("/inventory/items", { status: "in_stock", limit: 1 }),
   });
   const suppliers = useQuery({
@@ -221,11 +223,13 @@ export function Dashboard() {
         </div>
       </div>
       <div className="stats">
-        <div className="stat">
-          <Package />
-          <span>{t("Available pieces")}</span>
-          <strong>{inv.data?.total ?? "—"}</strong>
-        </div>
+        {mode !== "factory" && (
+          <div className="stat">
+            <Package />
+            <span>{t("Available pieces")}</span>
+            <strong>{inv.data?.total ?? "—"}</strong>
+          </div>
+        )}
         <div className="stat">
           <Users />
           <span>{t("Supplier accounts")}</span>
@@ -275,8 +279,8 @@ export function Dashboard() {
           ))}
         </div>
       </section>
-      {can.admin && <DevelopmentReset />}
-      {can.admin && <WorkspaceDataDeletion />}
+      {can.admin && mode === "both" && <DevelopmentReset />}
+      {can.admin && mode === "both" && <WorkspaceDataDeletion />}
       <ErrorBox error={inv.error || suppliers.error || cash.error} />
     </>
   );
@@ -407,6 +411,7 @@ const catalogs: Record<
   },
 };
 function DefaultLocationSettings() {
+  const combined = useWorkspaceMode() === "both";
   const { t } = useLanguage();
   const settings = useDefaultLocation();
   const queryClient = useQueryClient();
@@ -414,7 +419,13 @@ function DefaultLocationSettings() {
   return (
     <section className="panel">
       <h2>{t("Default location")}</h2>
-      <p>{t("Preselect this location on new entries in both workspaces.")}</p>
+      <p>
+        {t(
+          combined
+            ? "Preselect this location on new entries in both workspaces."
+            : "Preselect this location on new entries.",
+        )}
+      </p>
       {settings.isLoading && <Busy />}
       <ErrorBox error={settings.error} />
       {settings.data && (
@@ -537,6 +548,19 @@ export function Catalog() {
 }
 
 export function Inventory() {
+  const combined = useWorkspaceMode() === "both";
+  const placementFields = (key: string): Field[] =>
+    combined
+      ? [
+          {
+            key,
+            label: "Placement",
+            type: "select",
+            options: ["factory", "showroom"],
+            required: true,
+          },
+        ]
+      : [];
   const { t } = useLanguage();
   const can = useCan();
   const [tab, setTab] = useState("Items");
@@ -585,7 +609,7 @@ export function Inventory() {
           )
         }
       />
-      <ShowroomReceipts />
+      {combined && <ShowroomReceipts />}
       <div className="tabs">
         {["Items", "Bulk balances", "Returns", "Transfers"].map((v) => (
           <button
@@ -792,25 +816,13 @@ export function Inventory() {
                         key: "source_location_id",
                         label: "Source",
                       },
-                      {
-                        key: "source_placement",
-                        label: "Placement",
-                        type: "select",
-                        options: ["factory", "showroom"],
-                        required: true,
-                      },
+                      ...placementFields("source_placement"),
                       {
                         ...locationField,
                         key: "destination_location_id",
                         label: "Destination",
                       },
-                      {
-                        key: "destination_placement",
-                        label: "Placement",
-                        type: "select",
-                        options: ["factory", "showroom"],
-                        required: true,
-                      },
+                      ...placementFields("destination_placement"),
                       amount("weight", "Weight (g)"),
                     ]
             }
@@ -838,8 +850,10 @@ export function Inventory() {
                   purity_id: Number(v.purity_id),
                   source_location_id: Number(v.source_location_id),
                   destination_location_id: Number(v.destination_location_id),
-                  source_placement: v.source_placement,
-                  destination_placement: v.destination_placement,
+                  source_placement: combined ? v.source_placement : "showroom",
+                  destination_placement: combined
+                    ? v.destination_placement
+                    : "showroom",
                   weight: v.weight,
                 },
                 "POST",
@@ -1085,7 +1099,9 @@ function TradeForm({
           : undefined;
       if (exact && shortMatch && exact.id !== shortMatch.id) {
         throw new Error(
-          t("This label matches more than one piece. Enter the full inventory barcode."),
+          t(
+            "This label matches more than one piece. Enter the full inventory barcode.",
+          ),
         );
       }
       const item = exact ?? shortMatch;
@@ -1454,12 +1470,15 @@ function TradeDetail({
 }) {
   const { t } = useLanguage();
   const can = useCan();
+  const mode = useWorkspaceMode();
   const [returnLine, setReturnLine] = useState<Row>();
   const op = useRef(new Operation());
   const done = useDone(() => setReturnLine(undefined));
   const q = useQuery<Row[]>({
     queryKey: ["list", "trade-detail", purchase, record.id],
     queryFn: async () => {
+      if (mode === "factory" && purchase)
+        return [await get<Row>("/purchases/stock/" + record.id)];
       const rows = await get<Row[]>(
         (purchase ? "/purchases/items/" : "/sales/item/") + record.id,
       );
@@ -2159,6 +2178,7 @@ export function Suppliers() {
 }
 
 export function Cash() {
+  const mode = useWorkspaceMode();
   const { t } = useLanguage();
   const can = useCan();
   const [loc, setLoc] = useLocationChoice();
@@ -2236,9 +2256,13 @@ export function Cash() {
           <ErrorBox error={summary.error} />
           <div className="stats">
             {[
-              ["Customer receipts", "received_usd"],
+              ...(mode !== "factory"
+                ? [["Customer receipts", "received_usd"]]
+                : []),
               ["Service receipts", "service_received_usd"],
-              ["Customer refunds", "refunded_usd"],
+              ...(mode !== "factory"
+                ? [["Customer refunds", "refunded_usd"]]
+                : []),
               ["Expenses", "expenses_usd"],
               ["Withdrawals", "withdrawals_usd"],
               ["Customer bulk purchases", "customer_purchases_usd"],
@@ -2246,9 +2270,15 @@ export function Cash() {
               ["Supplier received", "supplier_received_usd"],
               ["Capital", "capital_usd"],
               ["Adjustments", "adjustments_usd"],
-              ["Cash transfers", "transfers_usd"],
-              ["Internal payments", "internal_payments_usd"],
-              ["Production costs", "production_costs_usd"],
+              ...(mode === "both"
+                ? [
+                    ["Cash transfers", "transfers_usd"],
+                    ["Internal payments", "internal_payments_usd"],
+                  ]
+                : []),
+              ...(mode !== "showroom"
+                ? [["Production costs", "production_costs_usd"]]
+                : []),
               ["Net movement", "net_usd"],
             ].map(([label, key]) => {
               const amount = summary.isSuccess ? summary.data[key] : undefined;
@@ -2489,21 +2519,30 @@ const staffIdentity: Field[] = [
   { key: "email", label: "Email", required: true, maxLength: 255 },
   { key: "username", label: "Username", required: true, maxLength: 50 },
 ];
-const staffRole: Field = {
-  key: "role",
-  label: "Role",
-  type: "select",
-  options: ["cashier", "employee"],
-  required: true,
-};
 
 export function Staff() {
+  const mode = useWorkspaceMode();
+  const roles =
+    mode === "both"
+      ? ["cashier", "employee"]
+      : [mode === "factory" ? "employee" : "cashier"];
+  const staffRole: Field = {
+    key: "role",
+    label: "Role",
+    type: "select",
+    options: roles,
+    required: true,
+  };
   const { t } = useLanguage();
   const user = useUser();
   const op = useRef(new Operation());
   const [saved, setSaved] = useState(false);
   const [editing, setEditing] = useState<Row>();
-  const workspaceHelp = t("Cashiers use Showroom. Employees use Factory.");
+  const workspaceHelp = mode === "both" && (
+    <p className="muted small">
+      {t("Cashiers use Showroom. Employees use Factory.")}
+    </p>
+  );
   const initialEdit = editing && clean(editing);
   const done = useDone(() => setEditing(undefined));
   const created = useDone(() => {
@@ -2515,7 +2554,7 @@ export function Staff() {
       ? [
           ...staffIdentity,
           editing.role === "admin"
-            ? { ...staffRole, options: ["admin", "cashier", "employee"] }
+            ? { ...staffRole, options: ["admin", ...roles] }
             : staffRole,
           { key: "is_active", label: "Active", type: "checkbox" },
         ]
@@ -2575,9 +2614,7 @@ export function Staff() {
             }}
             done={done}
           >
-            {editing.id !== user.id && (
-              <p className="muted small">{workspaceHelp}</p>
-            )}
+            {editing.id !== user.id && workspaceHelp}
           </Form>
         </Modal>
       )}
@@ -2600,12 +2637,12 @@ export function Staff() {
             },
             staffRole,
           ]}
-          initial={{ role: "cashier" }}
+          initial={{ role: roles[0] }}
           submit={(v) => op.current.send("/auth/register", v)}
           done={created}
           button="Create"
         >
-          <p className="muted small">{workspaceHelp}</p>
+          {workspaceHelp}
         </Form>
       </section>
     </>

@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.authorization import AdminUser, EmployeeUser
 from app.core.database import get_db
 from app.core.dependencies import CurrentUser
-from app.core.workspace import require_workspace
+from app.core.workspace import require_both, require_factory_enabled, require_workspace
 from app.models import FinishedGoldLot
 from app.models.operations import InternalInvoice
 from app.schemas.factory import (
@@ -29,10 +29,12 @@ from app.services.item_photos_service import stage_photo_service
 from app.services.operations_service import execute
 
 router = APIRouter(prefix="/operations", tags=["Factory weight workflows"])
+paired = APIRouter(dependencies=[Depends(require_both)])
+production_routes = APIRouter(dependencies=[Depends(require_factory_enabled)])
 Database = Annotated[AsyncSession, Depends(get_db)]
 
 
-@router.post("/weight-production", status_code=201)
+@production_routes.post("/weight-production", status_code=201)
 async def start(data: ProductionStart, db: Database, user: EmployeeUser, key: IdempotencyKey):
     require_workspace("factory")
     return await execute(
@@ -45,7 +47,7 @@ async def start(data: ProductionStart, db: Database, user: EmployeeUser, key: Id
     )
 
 
-@router.post("/weight-production/{batch_id}/steps", status_code=201)
+@production_routes.post("/weight-production/{batch_id}/steps", status_code=201)
 async def step(
     batch_id: int, data: ProductionStep, db: Database, user: EmployeeUser, key: IdempotencyKey
 ):
@@ -60,7 +62,7 @@ async def step(
     )
 
 
-@router.post("/weight-production/{batch_id}/finish", status_code=201)
+@production_routes.post("/weight-production/{batch_id}/finish", status_code=201)
 async def finish(
     batch_id: int, data: ProductionFinish, db: Database, user: EmployeeUser, key: IdempotencyKey
 ):
@@ -75,7 +77,7 @@ async def finish(
     )
 
 
-@router.patch("/weight-production/{batch_id}/steps/{position}")
+@production_routes.patch("/weight-production/{batch_id}/steps/{position}")
 async def update_step(
     batch_id: int, position: int, data: ProductionStepDetailsUpdate, db: Database, user: AdminUser
 ):
@@ -86,7 +88,7 @@ async def update_step(
         raise HTTPException(409, str(exc)) from exc
 
 
-@router.post("/weight-production/{batch_id}/steps/{position}/reverse", status_code=201)
+@production_routes.post("/weight-production/{batch_id}/steps/{position}/reverse", status_code=201)
 async def reverse_step(
     batch_id: int,
     position: int,
@@ -106,14 +108,14 @@ async def reverse_step(
     )
 
 
-@router.get("/finished-stock")
+@production_routes.get("/finished-stock")
 async def finished_stock(
     db: Database, user: CurrentUser, location_id: int | None = Query(None, gt=0)
 ):
     return await service.stock(db, location_id)
 
 
-@router.post("/finished-opening", status_code=201)
+@production_routes.post("/finished-opening", status_code=201)
 async def seed(data: FinishedSeed, db: Database, user: AdminUser, key: IdempotencyKey):
     require_workspace("factory")
     return await execute(
@@ -121,7 +123,7 @@ async def seed(data: FinishedSeed, db: Database, user: AdminUser, key: Idempoten
     )
 
 
-@router.post("/supplier-weight-sales", status_code=201)
+@production_routes.post("/supplier-weight-sales", status_code=201)
 async def supplier_sale(
     data: FactorySaleCreate, db: Database, user: AdminUser, key: IdempotencyKey
 ):
@@ -131,7 +133,7 @@ async def supplier_sale(
     )
 
 
-@router.get("/supplier-weight-sales/{sale_id}")
+@production_routes.get("/supplier-weight-sales/{sale_id}")
 async def supplier_detail(sale_id: int, db: Database, user: CurrentUser):
     try:
         return await service.sale_detail(db, sale_id)
@@ -139,7 +141,7 @@ async def supplier_detail(sale_id: int, db: Database, user: CurrentUser):
         raise HTTPException(404, str(error)) from error
 
 
-@router.post("/weight-internal-invoices", status_code=201)
+@paired.post("/weight-internal-invoices", status_code=201)
 async def supply(data: WeightSupplyCreate, db: Database, user: AdminUser, key: IdempotencyKey):
     require_workspace("factory")
     return await execute(
@@ -153,13 +155,13 @@ async def supply(data: WeightSupplyCreate, db: Database, user: AdminUser, key: I
     )
 
 
-@router.get("/pending-receipts")
+@paired.get("/pending-receipts")
 async def pending(db: Database, user: CurrentUser):
     require_workspace("showroom")
     return await service.pending_receipts(db)
 
 
-@router.post("/weight-internal-invoices/{invoice_id}/photos", status_code=201)
+@paired.post("/weight-internal-invoices/{invoice_id}/photos", status_code=201)
 async def receipt_photo(invoice_id: int, request: Request, db: Database, user: AdminUser):
     require_workspace("showroom")
     invoice = await db.get(InternalInvoice, invoice_id)
@@ -181,7 +183,7 @@ async def receipt_photo(invoice_id: int, request: Request, db: Database, user: A
     return await stage_photo_service(request, db, user)
 
 
-@router.post("/weight-internal-invoices/{invoice_id}/receive", status_code=201)
+@paired.post("/weight-internal-invoices/{invoice_id}/receive", status_code=201)
 async def receive(
     invoice_id: int, data: ShowroomReceive, db: Database, user: AdminUser, key: IdempotencyKey
 ):
@@ -194,3 +196,7 @@ async def receive(
         data,
         lambda: service.receive_showroom(db, invoice_id, data, user.id),
     )
+
+
+router.include_router(production_routes)
+router.include_router(paired)

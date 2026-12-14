@@ -163,7 +163,8 @@ const ar: Record<string, string> = {
   "Details left offset (mm)": "إزاحة تفاصيل القطعة من اليسار (مم)",
   "Details top offset (mm)": "إزاحة تفاصيل القطعة من الأعلى (مم)",
   "Details face orientation": "اتجاه طباعة تفاصيل القطعة",
-  "Piece details are unavailable for printing.": "تفاصيل القطعة غير متاحة للطباعة.",
+  "Piece details are unavailable for printing.":
+    "تفاصيل القطعة غير متاحة للطباعة.",
   "Preparing labels…": "جارٍ تجهيز الملصقات…",
   "Printer settings": "إعدادات الطابعة",
   "Connect printer": "الاتصال بالطابعة",
@@ -489,6 +490,8 @@ const ar: Record<string, string> = {
   "Default location": "الموقع الافتراضي",
   "No default location": "بلا موقع افتراضي",
   "Destination location": "موقع الوجهة",
+  "Preselect this location on new entries.":
+    "حدّد هذا الموقع تلقائيًا عند إضافة سجلات جديدة.",
   "Preselect this location on new entries in both workspaces.":
     "اختيار هذا الموقع تلقائياً عند إنشاء سجلات جديدة في مساحتي العمل.",
   Supplier: "المورّد",
@@ -578,7 +581,8 @@ const ar: Record<string, string> = {
   employee: "موظف",
   Username: "اسم المستخدم",
   "Username or email": "اسم المستخدم أو البريد الإلكتروني",
-  "Invalid username, email or password": "اسم المستخدم أو البريد الإلكتروني أو كلمة المرور غير صحيحة",
+  "Invalid username, email or password":
+    "اسم المستخدم أو البريد الإلكتروني أو كلمة المرور غير صحيحة",
   "Cost (USD)": "التكلفة (دولار)",
   received_service: "مستلم",
   completed: "مكتمل",

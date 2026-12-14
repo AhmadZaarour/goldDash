@@ -14,13 +14,18 @@ from starlette.concurrency import run_in_threadpool
 from app.core.authorization import AdminUser
 from app.core.config import settings
 from app.core.database import get_db
+from app.core.workspace import workspace_mode
 from app.services.workspace_deletion import business_table_names
 
 router = APIRouter(prefix="/development", tags=["Development"])
 
 
 def enabled() -> bool:
-    return settings.app_environment == "development" and settings.enable_dev_reset
+    return (
+        workspace_mode() == "both"
+        and settings.app_environment == "development"
+        and settings.enable_dev_reset
+    )
 
 
 class ResetRequest(BaseModel):

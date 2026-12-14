@@ -10,7 +10,7 @@ from app.api.router import api_router
 from app.core.config import Settings, settings
 from app.core.database import EXPECTED_SCHEMA_REVISION, get_db
 from app.core.redis import redis
-from app.core.workspace import in_workspace
+from app.core.workspace import default_unit, in_workspace
 
 
 def create_app(config: Settings | None = None) -> FastAPI:
@@ -27,9 +27,12 @@ def create_app(config: Settings | None = None) -> FastAPI:
 
     @application.middleware("http")
     async def workspace_scope(request: Request, call_next):
-        unit = request.headers.get("X-Business-Unit", "showroom")
+        mode = config.workspace_mode
+        unit = request.headers.get("X-Business-Unit", default_unit(mode))
         if unit not in {"factory", "showroom", "legacy"}:
             return JSONResponse(status_code=400, content={"detail": "Choose Factory or Showroom"})
+        if mode != "both" and unit != mode:
+            return JSONResponse(status_code=403, content={"detail": "Workspace is disabled"})
         if (
             unit == "legacy"
             and request.method not in {"GET", "HEAD", "OPTIONS"}
@@ -40,7 +43,7 @@ def create_app(config: Settings | None = None) -> FastAPI:
             return JSONResponse(
                 status_code=403, content={"detail": "Unassigned history is read-only"}
             )
-        with in_workspace(unit):
+        with in_workspace(unit, mode=mode):
             return await call_next(request)
 
     @application.exception_handler(IntegrityError)

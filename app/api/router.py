@@ -26,6 +26,7 @@ from app.api.v1.suppliers import router as suppliers_router
 from app.api.v1.users import router as users_router
 from app.api.v1.workspace_deletion import router as workspace_deletion_router
 from app.core.dependencies import get_current_user
+from app.core.workspace import require_showroom_enabled
 
 api_router = APIRouter(
     prefix="/api/v1",
@@ -59,9 +60,10 @@ api_router.include_router(legacy_books_router, dependencies=[Depends(get_current
 
 api_router.include_router(cash_router, dependencies=[Depends(get_current_user)])
 
-api_router.include_router(item_photos_router, dependencies=[Depends(get_current_user)])
+showroom_dependencies = [Depends(get_current_user), Depends(require_showroom_enabled)]
+api_router.include_router(item_photos_router, dependencies=showroom_dependencies)
 
-api_router.include_router(insights_router, dependencies=[Depends(get_current_user)])
+api_router.include_router(insights_router, dependencies=showroom_dependencies)
 
 api_router.include_router(development_router, dependencies=[Depends(get_current_user)])
 api_router.include_router(workspace_deletion_router)

@@ -468,15 +468,26 @@ retired, with their history readable.
 
 ## Independent Factory and Showroom workspaces
 
-Each request selects `X-Business-Unit: showroom` (default) or `factory`. Cash,
-stock quantities and carrying values, pieces, purchases, sales, expenses,
-reconciliations and external supplier accounts are owned by that workspace.
+The backend setting `WORKSPACE_MODE` accepts `both` (default), `showroom` or
+`factory`. Other values prevent startup. In combined mode, requests select
+`X-Business-Unit: showroom` (default) or `factory`. In single-workspace mode,
+omitting the header selects the enabled unit. Requests for the other unit or
+`legacy` return 403 even for admins. Stock placement must use the enabled unit.
+Internal trade, cross-workspace transfers, legacy assignment, and
+`/operations/profit?company=true` require combined mode.
+
+Clients can request `GET /api/v1/auth/me` without a workspace header. Its
+`workspace_mode` describes the deployment and `workspace_access` describes the
+signed-in user's access. The deployment limits apply to every role.
+
+Each workspace owns its cash, stock quantities and carrying values, pieces,
+purchases, sales, expenses, reconciliations and external supplier accounts.
 Locations, contacts and product/purity catalogs remain shared. A location is a
 physical address. Workspace access follows the account role. Cashiers work in
 Showroom. Employees work in Factory and have access to Production, Servicing,
-and the location and purity lookups those screens need. Admins can work in
-either workspace and review unassigned history. A workspace switch clears
-browser data before loading the selected workspace.
+and the location and purity lookups those screens need. In combined mode,
+admins can work in either workspace and review unassigned history. A workspace
+switch clears browser data before loading the selected workspace.
 
 Showroom purchases supplier pieces individually, incurs gold debt in 24K-equivalent
 grams plus USD making charges, and sells pieces to customers. Factory creates

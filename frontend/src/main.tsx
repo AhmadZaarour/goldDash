@@ -93,12 +93,12 @@ function App() {
   }
   function signedIn(me: User) {
     const saved = getWorkspace();
-    const unit =
-      me.role === "employee"
-        ? "factory"
-        : me.role === "admin" && (saved === "factory" || saved === "legacy")
-          ? saved
-          : "showroom";
+    let unit: Workspace = "showroom";
+    if (me.workspace_mode === "factory" || me.workspace_mode === "showroom")
+      unit = me.workspace_mode;
+    else if (me.role === "employee") unit = "factory";
+    else if (me.role === "admin" && (saved === "factory" || saved === "legacy"))
+      unit = saved;
     setWorkspace(unit);
     changeWorkspace(unit);
     setUser(me);
@@ -224,6 +224,7 @@ function App() {
         </main>
       </div>
     );
+  const combined = (user.workspace_mode ?? "both") === "both";
   const admin = user.role === "admin";
   const employee = user.role === "employee";
   const isFactory = workspace === "factory";
@@ -317,7 +318,7 @@ function App() {
       to: "/internal",
       label: "Factory / Showroom account",
       icon: Truck,
-      allow: !isLegacy && !employee,
+      allow: combined && !isLegacy && !employee,
       element: <InternalTrade />,
     },
     {
@@ -331,7 +332,7 @@ function App() {
       to: "/legacy",
       label: "Unassigned history",
       icon: Layers,
-      allow: admin,
+      allow: combined && admin,
       element: <LegacyHistory />,
     },
   ].filter((screen) => screen.allow);
@@ -394,7 +395,7 @@ function App() {
               )}
             </span>
             <div className="topbar-right">
-              {admin && (
+              {combined && admin && (
                 <label className="workspace-picker">
                   <span>{t("Workspace")}</span>
                   <select

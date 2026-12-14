@@ -5,6 +5,7 @@ from sqlalchemy import DateTime, String, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
+from app.core.workspace import workspace_mode
 
 
 class UserRole(StrEnum):
@@ -19,6 +20,15 @@ def workspace_for_role(role: UserRole | str) -> str:
         UserRole.EMPLOYEE: "factory",
         UserRole.CASHIER: "showroom",
     }[role]
+
+
+def enabled_roles() -> set[UserRole]:
+    mode = workspace_mode()
+    return {
+        role
+        for role in UserRole
+        if role == UserRole.ADMIN or mode == "both" or workspace_for_role(role) == mode
+    }
 
 
 class User(Base):

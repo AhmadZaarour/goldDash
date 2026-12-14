@@ -9,7 +9,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.authorization import AdminUser, EmployeeUser
 from app.core.database import get_db
 from app.core.dependencies import CurrentUser
-from app.core.workspace import active_unit, require_workspace
+from app.core.workspace import (
+    active_unit,
+    require_both,
+    require_factory_enabled,
+    require_workspace,
+    workspace_mode,
+)
 from app.schemas.operations import (
     CapitalCreate,
     CashTransferCreate,
@@ -32,6 +38,8 @@ from app.services import operations_service as service
 from app.services.idempotency import IdempotencyKey
 
 router = APIRouter(prefix="/operations", tags=["Workspaces and production"])
+paired = APIRouter(dependencies=[Depends(require_both)])
+production_routes = APIRouter(dependencies=[Depends(require_factory_enabled)])
 Database = Annotated[AsyncSession, Depends(get_db)]
 
 
@@ -94,7 +102,7 @@ async def stock_value(
     )
 
 
-@router.post("/cash-transfers", response_model=OperationResult, status_code=201)
+@paired.post("/cash-transfers", response_model=OperationResult, status_code=201)
 async def cash_transfer(
     data: CashTransferCreate, db: Database, user: AdminUser, key: IdempotencyKey
 ):
@@ -110,7 +118,7 @@ async def cash_transfer(
     )
 
 
-@router.post("/gold-transfers", response_model=OperationResult, status_code=201)
+@paired.post("/gold-transfers", response_model=OperationResult, status_code=201)
 async def gold_transfer(
     data: GoldTransferCreate, db: Database, user: AdminUser, key: IdempotencyKey
 ):
@@ -137,7 +145,9 @@ async def history(
     return await queries.history(db, response, limit, offset)
 
 
-@router.post("/production", response_model=OperationResult, status_code=201, deprecated=True)
+@production_routes.post(
+    "/production", response_model=OperationResult, status_code=201, deprecated=True
+)
 async def production(data: ProductionCreate, db: Database, user: EmployeeUser, key: IdempotencyKey):
     require_workspace("factory")
     return await service.execute(
@@ -145,7 +155,7 @@ async def production(data: ProductionCreate, db: Database, user: EmployeeUser, k
     )
 
 
-@router.get("/production")
+@production_routes.get("/production")
 async def production_history(
     db: Database,
     response: Response,
@@ -156,12 +166,12 @@ async def production_history(
     return await queries.production_history(db, response, limit, offset)
 
 
-@router.get("/production/{batch_id}")
+@production_routes.get("/production/{batch_id}")
 async def production_detail(batch_id: int, db: Database, user: CurrentUser):
     return await queries.production_detail(batch_id, db)
 
 
-@router.patch("/production/{batch_id}", response_model=OperationResult)
+@production_routes.patch("/production/{batch_id}", response_model=OperationResult)
 async def update_production_details(
     batch_id: int, data: ProductionDetailsUpdate, db: Database, user: AdminUser
 ):
@@ -169,7 +179,7 @@ async def update_production_details(
     return await service.update_production_details(db, batch_id, data)
 
 
-@router.post("/internal-invoices", response_model=OperationResult, status_code=201, deprecated=True)
+@paired.post("/internal-invoices", response_model=OperationResult, status_code=201, deprecated=True)
 async def internal_invoice(
     data: InternalInvoiceCreate, db: Database, user: AdminUser, key: IdempotencyKey
 ):
@@ -185,7 +195,7 @@ async def internal_invoice(
     )
 
 
-@router.get("/internal-invoices")
+@paired.get("/internal-invoices")
 async def internal_invoices(
     db: Database,
     response: Response,
@@ -196,7 +206,7 @@ async def internal_invoices(
     return await queries.internal_invoices(db, response, limit, offset)
 
 
-@router.get("/internal-balance")
+@paired.get("/internal-balance")
 async def internal_balance(db: Database, user: CurrentUser):
     result = await service.internal_balance(db)
     return {
@@ -204,14 +214,14 @@ async def internal_balance(db: Database, user: CurrentUser):
     }
 
 
-@router.patch("/internal-invoices/{invoice_id}", response_model=OperationResult)
+@paired.patch("/internal-invoices/{invoice_id}", response_model=OperationResult)
 async def update_internal_invoice_note(
     invoice_id: int, data: InternalInvoiceNoteUpdate, db: Database, user: AdminUser
 ):
     return await service.update_internal_invoice_note(db, invoice_id, data)
 
 
-@router.post("/internal-payments", response_model=OperationResult, status_code=201)
+@paired.post("/internal-payments", response_model=OperationResult, status_code=201)
 async def internal_payment(
     data: InternalPaymentCreate, db: Database, user: AdminUser, key: IdempotencyKey
 ):
@@ -226,7 +236,7 @@ async def internal_payment(
     )
 
 
-@router.get("/internal-payments")
+@paired.get("/internal-payments")
 async def internal_payments(
     db: Database,
     response: Response,
@@ -237,14 +247,14 @@ async def internal_payments(
     return await queries.internal_payments(db, response, limit, offset)
 
 
-@router.patch("/internal-payments/{payment_id}", response_model=OperationResult)
+@paired.patch("/internal-payments/{payment_id}", response_model=OperationResult)
 async def update_internal_payment_note(
     payment_id: int, data: InternalPaymentNoteUpdate, db: Database, user: AdminUser
 ):
     return await service.update_internal_payment_note(db, payment_id, data)
 
 
-@router.post(
+@production_routes.post(
     "/supplier-item-sales", response_model=OperationResult, status_code=201, deprecated=True
 )
 async def supplier_item_sale(
@@ -261,7 +271,7 @@ async def supplier_item_sale(
     )
 
 
-@router.get("/legacy")
+@paired.get("/legacy")
 async def legacy(
     db: Database,
     response: Response,
@@ -273,7 +283,7 @@ async def legacy(
     return await queries.legacy(db, response, kind, limit, offset)
 
 
-@router.post("/legacy/assign", response_model=OperationResult, status_code=201)
+@paired.post("/legacy/assign", response_model=OperationResult, status_code=201)
 async def assign_legacy(
     data: LegacyAssignCreate, db: Database, user: AdminUser, key: IdempotencyKey
 ):
@@ -300,11 +310,13 @@ async def reverse_operation(
         key,
         data,
         lambda: service.reverse_operation(db, operation_id, data.note, user.id, unit),
-        paired=True,
+        paired=workspace_mode() == "both",
     )
 
 
-@router.post("/production/{batch_id}/reverse", response_model=OperationResult, status_code=201)
+@production_routes.post(
+    "/production/{batch_id}/reverse", response_model=OperationResult, status_code=201
+)
 async def reverse_production(
     batch_id: int, data: ReverseCreate, db: Database, user: AdminUser, key: IdempotencyKey
 ):
@@ -319,7 +331,7 @@ async def reverse_production(
     )
 
 
-@router.post(
+@paired.post(
     "/internal-invoices/{invoice_id}/reverse", response_model=OperationResult, status_code=201
 )
 async def reverse_internal_invoice(
@@ -336,7 +348,7 @@ async def reverse_internal_invoice(
     )
 
 
-@router.post(
+@paired.post(
     "/internal-payments/{payment_id}/reverse", response_model=OperationResult, status_code=201
 )
 async def reverse_internal_payment(
@@ -364,7 +376,7 @@ async def profit(
     return await queries.profit(db, month, company, location_id)
 
 
-@router.get("/internal-resources")
+@paired.get("/internal-resources")
 async def internal_resources(
     db: Database, user: AdminUser, unit: str, location_id: int = Query(gt=0)
 ):
@@ -393,3 +405,7 @@ async def staff_list(
     offset: int = Query(0, ge=0),
 ):
     return await queries.staff_list(db, response, limit, offset)
+
+
+router.include_router(production_routes)
+router.include_router(paired)

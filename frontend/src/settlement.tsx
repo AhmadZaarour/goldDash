@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import Decimal from "decimal.js";
 import { all, get, Operation } from "./api";
-import { useWorkspace } from "./session";
+import { useWorkspace, useWorkspaceMode } from "./session";
 import { useLanguage } from "./i18n";
 import { useGoldQuote } from "./gold-price";
 import { useLocationValues } from "./location-settings";
@@ -25,6 +25,7 @@ export function SupplierSettlement({
 }) {
   const { t } = useLanguage();
   const workspace = useWorkspace();
+  const combined = useWorkspaceMode() === "both";
   const [values, set] = useLocationValues({
     direction: "sent",
     gold_grams: "0",
@@ -152,13 +153,17 @@ export function SupplierSettlement({
               required: true,
             },
             locationField,
-            {
-              key: "placement",
-              label: "Placement",
-              type: "select",
-              options: ["factory", "showroom"],
-              required: true,
-            },
+            ...(combined
+              ? [
+                  {
+                    key: "placement",
+                    label: "Placement",
+                    type: "select" as const,
+                    options: ["factory", "showroom"],
+                    required: true,
+                  },
+                ]
+              : []),
             {
               key: "purity_id",
               label: "Payment purity",

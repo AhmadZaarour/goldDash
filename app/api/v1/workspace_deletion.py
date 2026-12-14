@@ -20,6 +20,7 @@ from app.core.config import settings
 from app.core.database import get_db
 from app.core.redis import redis
 from app.core.security import verify_password
+from app.core.workspace import workspace_mode
 from app.models import InventoryItem, PhotoUpload, User, WorkspaceDeletion
 from app.services.item_photos_service import MEDIA_PATH, PHOTO_FILENAME, photo_is_referenced
 from app.services.photo_storage import delete_photo
@@ -73,7 +74,7 @@ class DeletionStatus(BaseModel):
 
 
 def require_deletion_admin(user: AdminUser) -> User:
-    if not settings.enable_workspace_deletion:
+    if workspace_mode() != "both" or not settings.enable_workspace_deletion:
         raise HTTPException(403, "Workspace deletion is disabled")
     return user
 
@@ -91,7 +92,7 @@ def deletion_result(deletion: WorkspaceDeletion) -> DeletionResult:
 
 @router.get("", response_model=DeletionStatus)
 async def deletion_status(user: AdminUser, db: Database) -> DeletionStatus:
-    if not settings.enable_workspace_deletion:
+    if workspace_mode() != "both" or not settings.enable_workspace_deletion:
         return DeletionStatus(enabled=False)
     deletion = await db.scalar(
         select(WorkspaceDeletion)

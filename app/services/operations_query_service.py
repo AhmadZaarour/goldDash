@@ -7,7 +7,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.pagination import paginate
-from app.core.workspace import active_unit, in_workspace
+from app.core.workspace import active_unit, in_workspace, require_both, workspace_mode
 from app.models import (
     CashEntry,
     CashReconciliation,
@@ -31,7 +31,7 @@ from app.models.operations import (
     ProductionBatch,
     ProductionPiece,
 )
-from app.models.user import workspace_for_role
+from app.models.user import enabled_roles, workspace_for_role
 from app.schemas.operations import StaffWorkspaceUpdate
 from app.schemas.user import UserResponse
 
@@ -61,14 +61,11 @@ def record(row):
 
 
 async def workspaces(user: User):
-    allowed = (
-        ["showroom", "factory"]
-        if user.role == UserRole.ADMIN
-        else [workspace_for_role(user.role)]
-    )
+    access = workspace_mode() if user.role == UserRole.ADMIN else workspace_for_role(user.role)
+    allowed = ["showroom", "factory"] if access == "both" else [access]
     return {
         "units": allowed,
-        "can_review_legacy": user.role == "admin",
+        "can_review_legacy": access == "both",
         "active_unit": active_unit(),
     }
 
@@ -86,22 +83,26 @@ async def overview(db: AsyncSession, user: User, location_id: int | None = None)
         gold = gold.where(InventoryBalance.location_id == location_id)
         pieces = pieces.where(InventoryItem.location_id == location_id)
     from app.services.factory_service import stock
+
     return {
-        "finished": await stock(db, location_id),
+        "finished": [] if workspace_mode() == "showroom" else await stock(db, location_id),
         "unit": active_unit(),
         "cash_usd": str(await db.scalar(cash)) if user.role != "employee" else None,
-        "available_pieces": await db.scalar(pieces),
+        "available_pieces": 0 if workspace_mode() == "factory" else await db.scalar(pieces),
         "bulk": [record(row) for row in await db.scalars(gold)],
     }
 
 
 async def history(db: AsyncSession, response: Response, limit: int = 50, offset: int = 0):
     unit = active_unit()
+    statement = select(OperationDocument).where(
+        or_(OperationDocument.unit == unit, OperationDocument.other_unit == unit)
+    )
+    if workspace_mode() != "both":
+        statement = statement.where(OperationDocument.other_unit.is_(None))
     rows = await paginate(
         db,
-        select(OperationDocument)
-        .where(or_(OperationDocument.unit == unit, OperationDocument.other_unit == unit))
-        .order_by(OperationDocument.id.desc()),
+        statement.order_by(OperationDocument.id.desc()),
         response,
         limit,
         offset,
@@ -129,7 +130,7 @@ async def production_detail(batch_id: int, db: AsyncSession):
             .order_by(ProductionPiece.id)
         )
     )
-    with in_workspace(None):
+    with in_workspace(None if workspace_mode() == "both" else active_unit()):
         inventory = list(
             await db.scalars(
                 select(InventoryItem).where(
@@ -202,6 +203,8 @@ async def profit(
 ):
     from app.services.workspace_reports import profit_report
 
+    if company:
+        require_both()
     unit = "company" if company else active_unit()
     if unit == "legacy":
         raise HTTPException(
@@ -238,7 +241,7 @@ async def lock_staff(db: AsyncSession, user_id: int, admin_id: int) -> User:
     if admin is None or not admin.is_active or admin.role != UserRole.ADMIN:
         raise HTTPException(403, "An active admin account is required")
     staff = accounts.get(user_id)
-    if staff is None:
+    if staff is None or staff.role not in enabled_roles():
         raise HTTPException(404, "Staff account not found")
     return staff
 
@@ -249,12 +252,14 @@ async def staff_workspace(
     staff = await lock_staff(db, user_id, admin_id)
     changes = data.model_dump(exclude_unset=True)
     role = changes.get("role", staff.role)
-    if user_id == admin_id and (
-        role != UserRole.ADMIN or changes.get("is_active") is False
-    ):
+    if role not in enabled_roles():
+        raise HTTPException(403, "This staff role is disabled")
+    if user_id == admin_id and (role != UserRole.ADMIN or changes.get("is_active") is False):
         raise HTTPException(409, "You cannot deactivate or demote your own admin account")
     if staff.role != UserRole.ADMIN and role == UserRole.ADMIN:
-        raise HTTPException(409, "Use the administrator provisioning workflow to grant admin access")
+        raise HTTPException(
+            409, "Use the administrator provisioning workflow to grant admin access"
+        )
     changes["workspace_access"] = workspace_for_role(role)
     for field, value in changes.items():
         setattr(staff, field, value)
@@ -271,5 +276,6 @@ async def delete_staff(user_id: int, db: AsyncSession, admin_id: int) -> None:
 
 
 async def staff_list(db: AsyncSession, response: Response, limit: int = 50, offset: int = 0):
-    rows = await paginate(db, select(User).order_by(User.id), response, limit, offset)
+    statement = select(User).where(User.role.in_(enabled_roles())).order_by(User.id)
+    rows = await paginate(db, statement, response, limit, offset)
     return [UserResponse.model_validate(row).model_dump(mode="json") for row in rows]

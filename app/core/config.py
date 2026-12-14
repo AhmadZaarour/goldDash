@@ -5,10 +5,13 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+WorkspaceMode = Literal["both", "showroom", "factory"]
+
 
 class Settings(BaseSettings):
     app_name: str = "Gold Shop API"
     app_version: str = "0.1.0"
+    workspace_mode: WorkspaceMode = "both"
     debug: bool = False
     app_environment: Literal["development", "test", "production"] = "development"
     enable_dev_reset: bool = False

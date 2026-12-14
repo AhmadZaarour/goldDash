@@ -6,6 +6,31 @@ obligations, customer cash sales, returns, transfers, and cash reconciliation.
 See [business rules and API contract](docs/business-rules.md) for endpoint details,
 roles, amounts, and supported workflows.
 
+## Choose workspaces for a client
+
+Set one value for `WORKSPACE_MODE` in the **backend** environment or `.env`.
+Restart the API and reload open browsers. All modes use the same frontend build
+and database schema.
+
+| Value | Admin access | Staff roles |
+| --- | --- | --- |
+| `both` (default) | Showroom, Factory, unassigned history and combined reports | Cashier and employee |
+| `showroom` | Showroom only, including piece purchases, sales and returns | Cashier |
+| `factory` | Factory only, including production and supplier sales | Employee |
+
+Single-workspace installations keep bulk purchases, servicing, stock transfers
+between locations, and the active workspace's own reports. They disable internal
+trade, transfers between workspaces, unassigned history, combined reporting and
+the two reset tools that clear data across both workspaces. Staff whose role
+belongs to a disabled workspace cannot sign in or use existing tokens.
+
+Use a separate database, Redis instance, signing key and photo directory for
+each client. Changing mode preserves existing data, including shared catalogs
+and contacts. It does not split an existing business into separate clients.
+Before narrowing an existing installation, reconcile any outstanding internal
+trade and pending receipts in combined mode. Run the full test suite with
+`WORKSPACE_MODE=both` and disposable test resources.
+
 ## Local development
 
 Requires Python 3.12 or 3.13, uv, Docker and Docker Compose.
@@ -91,6 +116,8 @@ remains deferred. Phone photos use authenticated local storage; mount and back u
 
 ## Development data reset
 
+This tool requires combined mode because it clears both workspaces.
+
 To show the admin-only **Clear all development data** button at the bottom of
 Overview, explicitly configure a disposable development installation and restart
 the API:
@@ -113,6 +140,8 @@ business data. This feature does not reset PostgreSQL/Redis services or delete
 `.env` settings. No data is cleared merely by enabling or displaying the button.
 
 ## Delete workspace data
+
+This tool is available only in combined mode.
 
 Apply `uv run alembic upgrade head` to the target database. Set
 `ENABLE_WORKSPACE_DELETION=true` in the API deployment settings and restart or

@@ -5,10 +5,10 @@ from typing import Literal
 from pydantic import AwareDatetime, BaseModel, ConfigDict, EmailStr, Field, HttpUrl, model_validator
 
 from app.models.user import UserRole
+from app.schemas.placement import Placement
 from app.schemas.user import Username
 
 Unit = Literal["factory", "showroom"]
-Placement = Literal["factory", "showroom"]
 
 
 class GoldLine(BaseModel):

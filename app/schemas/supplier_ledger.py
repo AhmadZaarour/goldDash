@@ -6,13 +6,15 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.schemas.placement import Placement, default_placement
+
 
 class SettlementCreate(BaseModel):
     idempotency_key: str = Field(min_length=1, max_length=80)
     direction: Literal["sent", "received"]
     location_id: int | None = Field(default=None, gt=0)
     purity_id: int | None = Field(default=None, gt=0)
-    placement: Literal["factory", "showroom"] = "factory"
+    placement: Placement = Field(default_factory=default_placement)
     close_account: bool = False
     gold_grams: Decimal = Field(default=Decimal("0"), ge=0, max_digits=14, decimal_places=3)
     making_usd: Decimal = Field(default=Decimal("0"), ge=0, max_digits=14, decimal_places=2)

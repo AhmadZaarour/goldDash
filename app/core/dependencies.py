@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db
 from app.core.security import decode_access_token
 from app.core.workspace import active_unit
-from app.models.user import User, UserRole, workspace_for_role
+from app.models.user import User, UserRole, enabled_roles, workspace_for_role
 
 bearer_scheme = HTTPBearer()
 # Production and Servicing may read their shared location and purity choices.
@@ -79,12 +79,13 @@ async def get_current_user(
             detail="Inactive user",
         )
 
+    if user.role not in enabled_roles():
+        raise HTTPException(403, "Your workspace is disabled")
+
     path = request.url.path
     account_route = path.startswith("/api/v1/auth/") or path == "/api/v1/users/me"
     if user.role != UserRole.ADMIN and not account_route:
-        if user.role not in {UserRole.CASHIER, UserRole.EMPLOYEE} or (
-            active_unit() != workspace_for_role(user.role)
-        ):
+        if active_unit() != workspace_for_role(user.role):
             raise HTTPException(403, "Your account does not have access to this workspace")
         if user.role == UserRole.EMPLOYEE:
             allowed = EMPLOYEE_PATHS.get(request.method)

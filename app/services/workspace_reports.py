@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import func, select
 
 from app.core.config import settings
-from app.core.workspace import in_workspace
+from app.core.workspace import in_workspace, workspace_mode
 from app.models import CashEntry, InventoryItem, ItemReturn, PurchaseItem, Sale, SaleItem, SaleStock
 from app.models.factory import FactoryWeightLine
 from app.models.inventoryServicing import ServiceSale
@@ -110,7 +110,7 @@ async def unit_report(db, unit, start, end, location_id=None, *, company=False):
         service_revenue, service_count = (await db.execute(services)).one()
         expense = await db.scalar(expenses)
     internal_revenue, internal_cost = ZERO, ZERO
-    if unit == "factory" and not company:
+    if unit == "factory" and not company and workspace_mode() == "both":
         statement = select(
             func.coalesce(func.sum(InternalInvoice.total_value_usd), 0),
             func.coalesce(func.sum(InternalInvoice.factory_cost_usd), 0),
@@ -172,5 +172,7 @@ async def profit_report(db, month, unit, location_id=None):
         "timezone": settings.report_timezone,
         "cost_method": (
             "Recorded acquisition / production cost; company report excludes internal trade"
+            if workspace_mode() == "both"
+            else "Recorded cost"
         ),
     }

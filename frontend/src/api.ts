@@ -9,13 +9,15 @@ export function setWorkspace(unit: Workspace) {
   sessionStorage.setItem("gold-workspace", unit);
 }
 
+export type WorkspaceMode = "factory" | "showroom" | "both";
 export type Role = "admin" | "cashier" | "employee";
 export interface User {
   id: number;
   username: string;
   email: string;
   role: Role;
-  workspace_access?: "factory" | "showroom" | "both";
+  workspace_access?: WorkspaceMode;
+  workspace_mode?: WorkspaceMode;
 }
 export interface Row {
   id: number;
@@ -139,7 +141,8 @@ export async function raw(
   const sentAccess = access;
   const headers = new Headers(init.headers);
   if (sentAccess) headers.set("Authorization", `Bearer ${sentAccess}`);
-  if (!headers.has("X-Business-Unit"))
+  // The session profile determines the workspace, which may have changed since login.
+  if (!path.startsWith("/auth/") && !headers.has("X-Business-Unit"))
     headers.set("X-Business-Unit", workspace);
   if (typeof init.body === "string")
     headers.set("Content-Type", "application/json");

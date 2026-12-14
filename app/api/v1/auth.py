@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.authorization import AdminUser
 from app.core.database import get_db
 from app.core.dependencies import CurrentUser
-from app.models.user import User
+from app.models.user import User, enabled_roles
 from app.schemas.auth import (
     LoginRequest,
     RefreshTokenRequest,
@@ -42,6 +42,8 @@ async def register(
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> UserResponse:
 
+    if data.role not in enabled_roles():
+        raise HTTPException(403, "This staff role is disabled")
     try:
         user = await create_user(db, data)
     except ValueError as error:
@@ -69,7 +71,7 @@ async def login(
         identifier=data.identifier,
     )
 
-    if user is None:
+    if user is None or user.role not in enabled_roles():
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail=(
@@ -117,7 +119,7 @@ async def refresh(
 
     user = await db.get(User, user_id)
 
-    if user is None or not user.is_active:
+    if user is None or not user.is_active or user.role not in enabled_roles():
         await revoke_refresh_session(
             data.refresh_token,
         )

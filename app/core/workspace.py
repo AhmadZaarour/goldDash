@@ -7,11 +7,38 @@ from fastapi import HTTPException
 from sqlalchemy import String, event
 from sqlalchemy.orm import Mapped, Session, mapped_column, with_loader_criteria
 
+from app.core.config import WorkspaceMode, settings
+
+# Unlike the active unit, deployment limits remain in force during unscoped queries.
+_mode: ContextVar[WorkspaceMode | None] = ContextVar("workspace_mode", default=None)
 workspace_context: ContextVar[str | None] = ContextVar("business_workspace", default=None)
 
 
+def workspace_mode() -> WorkspaceMode:
+    return _mode.get() or settings.workspace_mode
+
+
+def default_unit(mode: WorkspaceMode) -> str:
+    return "showroom" if mode == "both" else mode
+
+
 def active_unit() -> str:
-    return workspace_context.get() or "showroom"
+    return workspace_context.get() or default_unit(workspace_mode())
+
+
+def require_both() -> None:
+    if workspace_mode() != "both":
+        raise HTTPException(403, "This operation requires both workspaces")
+
+
+def require_factory_enabled() -> None:
+    if workspace_mode() == "showroom":
+        raise HTTPException(403, "Factory is disabled")
+
+
+def require_showroom_enabled() -> None:
+    if workspace_mode() == "factory":
+        raise HTTPException(403, "Showroom is disabled")
 
 
 class UnitOwned:
@@ -21,12 +48,15 @@ class UnitOwned:
 
 
 @contextmanager
-def in_workspace(unit: str | None):
+def in_workspace(unit: str | None, *, mode: WorkspaceMode | None = None):
+    mode_token = _mode.set(mode) if mode is not None else None
     token = workspace_context.set(unit)
     try:
         yield
     finally:
         workspace_context.reset(token)
+        if mode_token is not None:
+            _mode.reset(mode_token)
 
 
 def require_workspace(unit: str):

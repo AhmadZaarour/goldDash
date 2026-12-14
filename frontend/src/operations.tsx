@@ -5,7 +5,7 @@ import { Link } from "react-router-dom";
 import Decimal from "decimal.js";
 import { all, get, Operation, type Row } from "./api";
 import { useLanguage } from "./i18n";
-import { useCan, useUser, useWorkspace } from "./session";
+import { useCan, useUser, useWorkspace, useWorkspaceMode } from "./session";
 import { useGoldQuote } from "./gold-price";
 import { useLocationValues } from "./location-settings";
 import {
@@ -243,6 +243,7 @@ export function WorkspaceSummary({
 }
 
 export function BalanceSetup() {
+  const combined = useWorkspaceMode() === "both";
   const { t } = useLanguage();
   const unit = useWorkspace();
   const [action, setAction] = useState("");
@@ -298,8 +299,12 @@ export function BalanceSetup() {
           ["opening", "Set opening balances"],
           ["capital", "Add cash / gold"],
           ["adjustments", "Record adjustment"],
-          ["cash-transfers", "Transfer cash"],
-          ["gold-transfers", "Transfer gold"],
+          ...(combined
+            ? [
+                ["cash-transfers", "Transfer cash"],
+                ["gold-transfers", "Transfer gold"],
+              ]
+            : []),
           ["stock-value", "Record stock value"],
         ].map(([key, label]) => (
           <button
@@ -881,6 +886,7 @@ export function InternalTrade() {
 }
 
 export function WorkspaceReports() {
+  const combined = useWorkspaceMode() === "both";
   const { t } = useLanguage();
   const unit = useWorkspace();
   const now = new Date();
@@ -898,7 +904,11 @@ export function WorkspaceReports() {
     <>
       <Heading
         title="Workspace reports"
-        description="Profit uses recorded purchase and production costs. Company results exclude internal trade."
+        description={
+          combined
+            ? "Profit uses recorded purchase and production costs. Company results exclude internal trade."
+            : undefined
+        }
       />
       <div className="filters">
         <label>
@@ -909,18 +919,20 @@ export function WorkspaceReports() {
             onChange={(e) => setMonth(e.target.value)}
           />
         </label>
-        <label>
-          {t("Report")}
-          <select
-            value={company ? "company" : unit}
-            onChange={(e) => setCompany(e.target.value === "company")}
-          >
-            <option value={unit}>
-              {t(unit === "factory" ? "Factory" : "Showroom")}
-            </option>
-            <option value="company">{t("Combined business")}</option>
-          </select>
-        </label>
+        {combined && (
+          <label>
+            {t("Report")}
+            <select
+              value={company ? "company" : unit}
+              onChange={(e) => setCompany(e.target.value === "company")}
+            >
+              <option value={unit}>
+                {t(unit === "factory" ? "Factory" : "Showroom")}
+              </option>
+              <option value="company">{t("Combined business")}</option>
+            </select>
+          </label>
+        )}
       </div>
       <ErrorBox error={report.error} />
       {report.isLoading && <Busy />}

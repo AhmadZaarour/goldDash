@@ -1,6 +1,9 @@
-from pydantic import BaseModel, Field
 from decimal import Decimal
-from typing import Literal
+
+from pydantic import BaseModel, Field
+
+from app.schemas.placement import Placement
+
 
 class ItemTransfer(BaseModel):
     location_id: int
@@ -15,10 +18,11 @@ class ItemReturnCreate(BaseModel):
 class StockTransfer(BaseModel):
     purity_id: int
     source_location_id: int
-    source_placement: Literal["factory", "showroom"]
+    source_placement: Placement
     destination_location_id: int
-    destination_placement: Literal["factory", "showroom"]
+    destination_placement: Placement
     weight: Decimal = Field(gt=0, max_digits=12, decimal_places=3)
+
 
 class StockTransferResponse(BaseModel):
     id: int

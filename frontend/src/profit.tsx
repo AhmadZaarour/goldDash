@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { get } from "./api";
+import { useWorkspaceMode } from "./session";
 import { useLanguage } from "./i18n";
 import {
   Busy,
@@ -42,6 +43,7 @@ interface ProfitReport {
 }
 
 export function MonthlyProfitView() {
+  const combined = useWorkspaceMode() === "both";
   const { t } = useLanguage();
   const [month, setMonth] = useState<string | null>(null);
   const [location, setLocation] = useState("");
@@ -174,18 +176,26 @@ export function MonthlyProfitView() {
           ) : (
             <p>{t("No supplier purchases this month.")}</p>
           )}
-          <h4>{t("Supplier bulk sales")}</h4>
-          {data.supplier_sales.length ? (
-            data.supplier_sales.map((row) => (
-              <p key={row.purity_id}>
-                <ReferenceName resource="goldpurities" value={row.purity_id} />{" "}
-                · {t("Weight (g)")}: <bdi>{row.weight_grams}</bdi> ·{" "}
-                {t("Gold receivable")}: <bdi>{row.settlement_grams} g</bdi> ·{" "}
-                {t("Making charge (USD)")}: <bdi>${money(row.making_usd)}</bdi>
-              </p>
-            ))
-          ) : (
-            <p>{t("No supplier bulk sales this month.")}</p>
+          {combined && (
+            <>
+              <h4>{t("Supplier bulk sales")}</h4>
+              {data.supplier_sales.length ? (
+                data.supplier_sales.map((row) => (
+                  <p key={row.purity_id}>
+                    <ReferenceName
+                      resource="goldpurities"
+                      value={row.purity_id}
+                    />{" "}
+                    · {t("Weight (g)")}: <bdi>{row.weight_grams}</bdi> ·{" "}
+                    {t("Gold receivable")}: <bdi>{row.settlement_grams} g</bdi>{" "}
+                    · {t("Making charge (USD)")}:{" "}
+                    <bdi>${money(row.making_usd)}</bdi>
+                  </p>
+                ))
+              ) : (
+                <p>{t("No supplier bulk sales this month.")}</p>
+              )}
+            </>
           )}
         </>
       )}

@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.authorization import AdminUser, CashierUser
 from app.core.database import get_db
 from app.core.pagination import paginate
+from app.core.workspace import require_showroom_enabled
 from app.models import InventoryMovement, InventoryStock, Product, PurchaseItem
 from app.models.inventoryItem import InventoryItem
 from app.models.operations import ProductionPiece
@@ -33,6 +34,9 @@ router = APIRouter(
 )
 
 
+pieces = APIRouter(dependencies=[Depends(require_showroom_enabled)])
+
+
 async def require_inventory_item(db: AsyncSession, item_id: int) -> InventoryItem:
     item = await get_item(
         db,
@@ -46,7 +50,7 @@ async def require_inventory_item(db: AsyncSession, item_id: int) -> InventoryIte
     return item
 
 
-@router.get("/label-details", response_model=list[InventoryLabelDetails])
+@pieces.get("/label-details", response_model=list[InventoryLabelDetails])
 async def inventory_label_details(
     item_id: Annotated[list[int], Query(min_length=1, max_length=100)],
     db: Annotated[AsyncSession, Depends(get_db)],
@@ -55,7 +59,7 @@ async def inventory_label_details(
     return await get_inventory_label_details(db, item_id)
 
 
-@router.get("/items/{item_id}", response_model=InventoryItemResponse)
+@pieces.get("/items/{item_id}", response_model=InventoryItemResponse)
 async def get_inventory_item_endpoint(
     item_id: int,
     db: Annotated[AsyncSession, Depends(get_db)],
@@ -63,7 +67,7 @@ async def get_inventory_item_endpoint(
     return await require_inventory_item(db, item_id)
 
 
-@router.get("/items/{item_id}/sale-cost", response_model=InventoryItemSaleCostResponse)
+@pieces.get("/items/{item_id}/sale-cost", response_model=InventoryItemSaleCostResponse)
 async def get_inventory_item_sale_cost(
     item_id: int,
     db: Annotated[AsyncSession, Depends(get_db)],
@@ -100,7 +104,7 @@ async def get_stock_endpoint(
     return stock
 
 
-@router.get(
+@pieces.get(
     "/movements/{movement_id}",
     response_model=InventoryMovementResponse,
 )
@@ -121,7 +125,7 @@ async def get_movement_endpoint(
     return movement
 
 
-@router.get(
+@pieces.get(
     "/items",
     response_model=list[InventoryItemResponse],
 )
@@ -170,7 +174,7 @@ async def get_all_items_endpoint(
     return await paginate(db, statement, response, limit, offset)
 
 
-@router.get(
+@pieces.get(
     "/movements",
     response_model=list[InventoryMovementResponse],
 )
@@ -204,7 +208,7 @@ async def get_all_stock_endpoint(
     return await paginate(db, statement.order_by(InventoryStock.id), response, limit, offset)
 
 
-@router.patch("/items/{item_id}/image", response_model=InventoryItemResponse)
+@pieces.patch("/items/{item_id}/image", response_model=InventoryItemResponse)
 async def update_item_image(
     item_id: int,
     data: InventoryItemImageUpdate,
@@ -220,14 +224,18 @@ async def update_item_image(
 router.add_api_route(
     "",
     get_all_items_endpoint,
+    dependencies=[Depends(require_showroom_enabled)],
     methods=["GET"],
     response_model=list[InventoryItemResponse],
     include_in_schema=False,
 )
-router.add_api_route(
+pieces.add_api_route(
     "/{item_id}",
     get_inventory_item_endpoint,
     methods=["GET"],
     response_model=InventoryItemResponse,
     include_in_schema=False,
 )
+
+
+router.include_router(pieces)

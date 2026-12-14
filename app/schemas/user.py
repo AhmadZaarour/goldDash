@@ -11,6 +11,8 @@ from pydantic import (
     field_validator,
 )
 
+from app.core.config import WorkspaceMode
+from app.core.workspace import workspace_mode as current_mode
 from app.models.user import UserRole, workspace_for_role
 
 Username = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=50)]
@@ -38,6 +40,7 @@ class UserResponse(BaseModel):
     email: EmailStr
     username: str
     role: UserRole
+    workspace_mode: WorkspaceMode = Field(default_factory=current_mode)
     workspace_access: str
     is_active: bool
     created_at: datetime
@@ -46,4 +49,6 @@ class UserResponse(BaseModel):
     @classmethod
     def effective_workspace(cls, value: str, info: ValidationInfo) -> str:
         role = info.data.get("role")
+        if role == UserRole.ADMIN:
+            return current_mode()
         return workspace_for_role(role) if role is not None else value

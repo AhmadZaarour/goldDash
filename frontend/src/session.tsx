@@ -23,6 +23,9 @@ export function SessionProvider({
 export function useUser() {
   return useContext(Session)!;
 }
+export function useWorkspaceMode() {
+  return useUser().workspace_mode ?? "both";
+}
 export function useCan() {
   const u = useUser();
   const writable = useWorkspace() !== "legacy";

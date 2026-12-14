@@ -1,4 +1,4 @@
-from typing import Annotated, Literal
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Response
 from pydantic import AwareDatetime
@@ -6,26 +6,30 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.core.dependencies import get_current_user
+from app.core.workspace import require_showroom_enabled
 from app.schemas.inventory_history import (
     ItemReturnResponse,
     ItemTransferResponse,
     StockTransferHistoryResponse,
 )
+from app.schemas.placement import Placement
 from app.services.inventory_history_service import (
-    list_returns_service,
-    get_return_service,
-    list_item_transfers_service,
     get_item_transfer_service,
-    list_stock_transfers_service,
+    get_return_service,
     get_stock_transfer_service,
+    list_item_transfers_service,
+    list_returns_service,
+    list_stock_transfers_service,
 )
 
 router = APIRouter(
     prefix="/inventory", tags=["Inventory history"], dependencies=[Depends(get_current_user)]
 )
+pieces = APIRouter(dependencies=[Depends(require_showroom_enabled)])
 Database = Annotated[AsyncSession, Depends(get_db)]
 
-@router.get("/returns", response_model=list[ItemReturnResponse])
+
+@pieces.get("/returns", response_model=list[ItemReturnResponse])
 async def list_returns(
     db: Database,
     response: Response,
@@ -53,12 +57,13 @@ async def list_returns(
         to_at,
     )
 
-@router.get("/returns/{return_id}", response_model=ItemReturnResponse)
+
+@pieces.get("/returns/{return_id}", response_model=ItemReturnResponse)
 async def get_return(return_id: int, db: Database):
     return await get_return_service(return_id, db)
 
 
-@router.get("/transfers/items", response_model=list[ItemTransferResponse])
+@pieces.get("/transfers/items", response_model=list[ItemTransferResponse])
 async def list_item_transfers(
     db: Database,
     response: Response,
@@ -86,7 +91,8 @@ async def list_item_transfers(
         to_at,
     )
 
-@router.get("/transfers/items/{transfer_id}", response_model=ItemTransferResponse)
+
+@pieces.get("/transfers/items/{transfer_id}", response_model=ItemTransferResponse)
 async def get_item_transfer(transfer_id: int, db: Database):
     return await get_item_transfer_service(transfer_id, db)
 
@@ -101,8 +107,8 @@ async def list_stock_transfers(
     location_id: int | None = Query(None, gt=0),
     source_location_id: int | None = Query(None, gt=0),
     destination_location_id: int | None = Query(None, gt=0),
-    source_placement: Literal["factory", "showroom"] | None = None,
-    destination_placement: Literal["factory", "showroom"] | None = None,
+    source_placement: Placement | None = None,
+    destination_placement: Placement | None = None,
     created_by: int | None = Query(None, gt=0),
     from_at: AwareDatetime | None = None,
     to_at: AwareDatetime | None = None,
@@ -123,6 +129,10 @@ async def list_stock_transfers(
         to_at,
     )
 
+
 @router.get("/transfers/stocks/{transfer_id}", response_model=StockTransferHistoryResponse)
 async def get_stock_transfer(transfer_id: int, db: Database) -> StockTransferHistoryResponse:
     return await get_stock_transfer_service(transfer_id, db)
+
+
+router.include_router(pieces)

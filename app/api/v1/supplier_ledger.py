@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.authorization import AdminUser
 from app.core.database import get_db
 from app.core.dependencies import CurrentUser
+from app.schemas.placement import Placement, default_placement
 from app.schemas.supplier_ledger import (
     AvailabilityResponse,
     LedgerEntryResponse,
@@ -28,9 +29,11 @@ async def availability(
     db: Annotated[AsyncSession, Depends(get_db)],
     user: AdminUser,
     location_id: int = Query(gt=0),
-    placement: Literal["factory", "showroom"] = "factory",
+    placement: Placement | None = None,
 ):
-    return await service.availability_service(supplier_id, db, location_id, placement)
+    return await service.availability_service(
+        supplier_id, db, location_id, placement or default_placement()
+    )
 
 
 @router.get("/{supplier_id}/balance", response_model=SupplierBalanceResponse)

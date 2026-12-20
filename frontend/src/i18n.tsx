@@ -124,6 +124,24 @@ const ar: Record<string, string> = {
     "وجّه الكاميرا نحو الباركود، مع إظهاره بالكامل وإضاءة جيدة.",
   "The camera closes after one scan. Images stay on your device.":
     "تُغلق الكاميرا بعد مسح واحد. تبقى الصور على جهازك.",
+  "The camera keeps scanning until you stop it. Images stay on your device.":
+    "تواصل الكاميرا المسح حتى توقفها. تبقى الصور على جهازك.",
+  "Stop camera": "إيقاف الكاميرا",
+  "Check inventory": "جرد المخزون",
+  "Check piece": "تحقّق من القطعة",
+  "Checked pieces": "القطع المطابقة",
+  "Remaining pieces": "القطع المتبقية",
+  "All locations": "جميع المواقع",
+  "No in-stock pieces to check.": "لا توجد قطع في المخزون لجردها.",
+  "All in-stock pieces are accounted for.":
+    "تمت مطابقة جميع القطع الموجودة في المخزون.",
+  "This barcode is outside this stock check.":
+    "هذا الباركود خارج نطاق الجرد الحالي.",
+  "This piece is already checked.": "تم التحقّق من هذه القطعة مسبقاً.",
+  "Piece checked.": "تم التحقّق من القطعة.",
+  "Gold replacement balance (g 24K)": "رصيد تعويض الذهب (غ عيار 24)",
+  "Sold after returns": "المباع بعد المرتجعات",
+  "Bulk gold repurchased": "الذهب المشترى بالوزن",
   "This barcode is not supported. Try another barcode or enter it manually.":
     "هذا الباركود غير مدعوم. جرّب باركوداً آخر أو أدخله يدوياً.",
   "Camera scanning requires HTTPS. You can still enter the barcode manually.":

@@ -17,6 +17,7 @@ import { ShowroomReceipts } from "./factory";
 import { resizePhoto } from "./item-photo";
 import { ServiceSaleButton } from "./servicing";
 import { BarcodeScanButton } from "./barcode-scanner";
+import { StockCheck } from "./stock-check";
 import {
   isGeneratedInventoryBarcode,
   normalizeBarcode,
@@ -541,6 +542,7 @@ export function Inventory() {
   const can = useCan();
   const [tab, setTab] = useState("Items");
   const [filters, setFilters] = useState<Values>({});
+  const [checkingStock, setCheckingStock] = useState(false);
   const [item, setItem] = useState<Row>();
   const [action, setAction] = useState("");
   const op = useRef(new Operation());
@@ -577,12 +579,22 @@ export function Inventory() {
         title="Inventory"
         description="Amounts are in USD; weights are in grams."
         action={
-          can.employee && (
-            <button onClick={() => setAction("Bulk transfer")}>
-              <ArrowUpRight size={17} />
-              {t("Bulk transfer")}
-            </button>
-          )
+          <div className="actions">
+            {can.cashier && (
+              <button
+                className="secondary"
+                onClick={() => setCheckingStock(true)}
+              >
+                {t("Check inventory")}
+              </button>
+            )}
+            {can.employee && (
+              <button onClick={() => setAction("Bulk transfer")}>
+                <ArrowUpRight size={17} />
+                {t("Bulk transfer")}
+              </button>
+            )}
+          </div>
         }
       />
       <ShowroomReceipts />
@@ -714,6 +726,12 @@ export function Inventory() {
           </>
         )}
       </section>
+      {checkingStock && (
+        <StockCheck
+          location={params.location_id}
+          close={() => setCheckingStock(false)}
+        />
+      )}
       {item && !action && (
         <Modal title="Piece details" close={() => setItem(undefined)}>
           <Photo url={item.image_url} />

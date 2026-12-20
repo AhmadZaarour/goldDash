@@ -35,6 +35,7 @@ from app.models.operations import (
 from app.models.user import workspace_for_role
 from app.schemas.operations import StaffWorkspaceUpdate
 from app.schemas.user import UserResponse
+from app.services.gold_replacement import gold_replacement
 
 LEGACY_MODELS = {
     "purchase": Purchase,
@@ -75,6 +76,7 @@ async def workspaces(user: User):
 
 
 async def overview(db: AsyncSession, user: User, location_id: int | None = None):
+    unit = active_unit()
     cash = select(func.coalesce(func.sum(CashEntry.amount_usd), 0))
     gold = select(InventoryBalance).order_by(
         InventoryBalance.location_id, InventoryBalance.purity_id, InventoryBalance.placement
@@ -89,10 +91,11 @@ async def overview(db: AsyncSession, user: User, location_id: int | None = None)
     from app.services.factory_service import stock
     return {
         "finished": await stock(db, location_id),
-        "unit": active_unit(),
+        "unit": unit,
         "cash_usd": str(await db.scalar(cash)) if user.role != "employee" else None,
         "available_pieces": await db.scalar(pieces),
         "bulk": [record(row) for row in await db.scalars(gold)],
+        "gold_replacement": await gold_replacement(db, location_id) if unit == "showroom" else None,
     }
 
 

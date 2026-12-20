@@ -123,6 +123,39 @@ describe("barcode camera", () => {
     expect(mocks.decode).not.toHaveBeenCalled();
   });
 
+  it("keeps a stock check camera open across different labels", async () => {
+    const { stopped } = camera();
+    const controller = new AbortController();
+    const controls = { stop: vi.fn() };
+    let callback!: ScanCallback;
+    mocks.decode.mockImplementation((_stream, _video, fn) => {
+      callback = fn;
+      return Promise.resolve(controls);
+    });
+    const onRead = vi.fn();
+    await startBarcodeCamera(document.createElement("video"), {
+      signal: controller.signal,
+      continuous: true,
+      onRead,
+      onInvalid: vi.fn(),
+      onInterrupted: vi.fn(),
+    });
+    for (const code of ["000017", "000017", "000024"]) {
+      callback(
+        { getText: () => code, getBarcodeFormat: () => BarcodeFormat.ITF },
+        undefined,
+        controls,
+      );
+    }
+    expect(onRead.mock.calls).toEqual([
+      ["000017", true],
+      ["000024", true],
+    ]);
+    expect(stopped).not.toHaveBeenCalled();
+    controller.abort();
+    expect(stopped).toHaveBeenCalledOnce();
+  });
+
   it("stops decoder initialization that finishes after cancellation", async () => {
     const { stopped, stream } = camera();
     const controller = new AbortController();

@@ -1,6 +1,6 @@
 from decimal import ROUND_HALF_UP, Decimal
 
-from sqlalchemy import and_, func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -21,6 +21,8 @@ from app.schemas.inventory import (
     InventoryMovementUpdate,
     InventoryStockCreate,
     InventoryStockUpdate,
+    StockCheckItem,
+    StockCheckSnapshot,
 )
 from app.services.barcodes import BARCODE_ATTEMPTS, generate_barcode
 
@@ -58,6 +60,42 @@ async def get_item(
     item_id: int,
 ) -> InventoryItem | None:
     return await db.scalar(select(InventoryItem).where(InventoryItem.id == item_id))
+
+
+async def stock_check_snapshot(db: AsyncSession, location_id: int | None) -> StockCheckSnapshot:
+    expected = InventoryItem.status == "in_stock"
+    if location_id is not None:
+        expected = and_(expected, InventoryItem.location_id == location_id)
+    rows = (
+        await db.execute(
+            select(
+                InventoryItem.id,
+                InventoryItem.barcode,
+                InventoryItem.location_id,
+                Product.name.label("product_name"),
+                func.coalesce(PurchaseItem.weight, ProductionPiece.weight).label("weight"),
+                expected.label("expected"),
+            )
+            .select_from(InventoryItem)
+            .outerjoin(PurchaseItem, InventoryItem.purchase_item_id == PurchaseItem.id)
+            .outerjoin(ProductionPiece, InventoryItem.production_piece_id == ProductionPiece.id)
+            .join(
+                Product,
+                Product.id == func.coalesce(PurchaseItem.product_id, ProductionPiece.product_id),
+            )
+            # A legacy numeric barcode may collide with a printed six-digit label.
+            .where(or_(expected, InventoryItem.barcode.regexp_match(r"^[0-9]{6}$")))
+            .order_by(InventoryItem.id)
+        )
+    ).mappings()
+    items = []
+    other_numeric_barcodes = []
+    for row in rows:
+        if row["expected"]:
+            items.append(StockCheckItem.model_validate(row))
+        else:
+            other_numeric_barcodes.append(row["barcode"])
+    return StockCheckSnapshot(items=items, other_numeric_barcodes=other_numeric_barcodes)
 
 
 async def get_item_cost_components(

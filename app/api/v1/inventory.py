@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.authorization import AdminUser, CashierUser
 from app.core.database import get_db
 from app.core.pagination import paginate
+from app.core.workspace import require_workspace
 from app.models import InventoryMovement, InventoryStock, Product, PurchaseItem
 from app.models.inventoryItem import InventoryItem
 from app.models.operations import ProductionPiece
@@ -17,6 +18,7 @@ from app.schemas.inventory import (
     InventoryLabelDetails,
     InventoryMovementResponse,
     InventoryStockResponse,
+    StockCheckSnapshot,
 )
 from app.services.inventory_service import (
     get_inventory_label_details,
@@ -24,6 +26,7 @@ from app.services.inventory_service import (
     get_item_cost_components,
     get_movement,
     get_stock,
+    stock_check_snapshot,
 )
 from app.services.item_photos_service import update_item_image_service
 
@@ -31,6 +34,16 @@ router = APIRouter(
     prefix="/inventory",
     tags=["Inventory"],
 )
+
+
+@router.get("/stock-check", response_model=StockCheckSnapshot)
+async def begin_stock_check(
+    db: Annotated[AsyncSession, Depends(get_db)],
+    user: CashierUser,
+    location_id: int | None = Query(None, gt=0),
+) -> StockCheckSnapshot:
+    require_workspace("showroom")
+    return await stock_check_snapshot(db, location_id)
 
 
 async def require_inventory_item(db: AsyncSession, item_id: int) -> InventoryItem:

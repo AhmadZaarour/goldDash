@@ -79,6 +79,19 @@ class InventoryLabelDetails(BaseModel):
     making_per_gram: Decimal | None
 
 
+class StockCheckItem(BaseModel):
+    id: int
+    barcode: str
+    location_id: int
+    product_name: str
+    weight: Decimal
+
+
+class StockCheckSnapshot(BaseModel):
+    items: list[StockCheckItem]
+    other_numeric_barcodes: list[str]
+
+
 class InventoryStockResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

@@ -1,12 +1,12 @@
-from datetime import UTC, datetime
+from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal
-from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
 from sqlalchemy import and_, case, func, select, true, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.core.report_period import day_bounds, month_bounds
 from app.models import GoldPurity, Location, Product
 from app.models.cashLedger import CashEntry
 from app.models.factory import FactoryWeightLine
@@ -28,13 +28,31 @@ async def monthly_profit_service(
     month: str,
     location_id: int | None = None,
 ) -> dict[str, object]:
-    zone = ZoneInfo(settings.report_timezone)
     try:
-        year, number = map(int, month.split("-"))
-        start = datetime(year, number, 1, tzinfo=zone).astimezone(UTC)
-        end = datetime(year + (number == 12), number % 12 + 1, 1, tzinfo=zone).astimezone(UTC)
-    except ValueError as error:
+        start, end = month_bounds(month)
+    except (ValueError, OverflowError) as error:
         raise HTTPException(422, "Invalid reporting month") from error
+    return {"month": month, **await _profit_service(db, start, end, location_id)}
+
+
+async def daily_profit_service(
+    db: AsyncSession,
+    day: date,
+    location_id: int | None = None,
+) -> dict[str, object]:
+    try:
+        start, end = day_bounds(day)
+    except (ValueError, OverflowError) as error:
+        raise HTTPException(422, "Invalid reporting day") from error
+    return {"day": day, **await _profit_service(db, start, end, location_id)}
+
+
+async def _profit_service(
+    db: AsyncSession,
+    start: datetime,
+    end: datetime,
+    location_id: int | None,
+) -> dict[str, object]:
     if location_id is not None and await db.get(Location, location_id) is None:
         raise HTTPException(404, "Location not found")
 
@@ -213,7 +231,6 @@ async def monthly_profit_service(
     gross = revenue - refunded - cost + service_income
     expense = money(row["expenses"])
     return dict(
-        month=month,
         timezone=settings.report_timezone,
         location_id=location_id,
         service_sales_usd=service_income,

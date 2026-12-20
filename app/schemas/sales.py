@@ -69,6 +69,11 @@ class SaleResponse(BaseModel):
 
 
 class SaleItemResponse(BaseModel):
+    barcode: str | None = None
+    product_name: str | None = None
+    sku: str | None = None
+    weight: Decimal | None = None
+    karat: int | None = None
     gold_24k: Decimal | None = None
     making_usd: Decimal = Decimal("0")
     cost_usd: Decimal | None = None

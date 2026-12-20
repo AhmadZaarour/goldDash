@@ -374,13 +374,19 @@ const ar: Record<string, string> = {
   "Confirmation phrase": "عبارة التأكيد",
   "Delete development data": "حذف بيانات التطوير",
   "Monthly profit": "الربح الشهري",
+  "Daily profit": "الربح اليومي",
   "Customer sales valued at the gold price recorded at sale, after making costs and shop expenses.":
     "مبيعات العملاء مقيمة بسعر الذهب المسجل عند البيع، بعد تكلفة المصنعية ومصاريف المحل.",
   Month: "الشهر",
+  Day: "اليوم",
+  Period: "الفترة",
   "Choose a month to see profit.": "اختر شهراً لعرض الربح.",
+  "Choose a day to see profit.": "اختر يوماً لعرض الربح.",
   "Reporting timezone": "المنطقة الزمنية للتقرير",
   "The current month includes transactions recorded so far.":
     "يشمل الشهر الحالي العمليات المسجلة حتى الآن.",
+  "The current day includes transactions recorded so far.":
+    "يشمل اليوم الحالي العمليات المسجلة حتى الآن.",
   "Estimated net profit (USD)": "صافي الربح التقديري (دولار)",
   "Gross customer profit (USD)": "إجمالي ربح مبيعات العملاء (دولار)",
   "Shop expenses (USD)": "مصاريف المحل (دولار)",
@@ -393,8 +399,8 @@ const ar: Record<string, string> = {
   "Making cost on sold pieces": "تكلفة مصنعية القطع المباعة",
   "Less cost restored by returns": "يخصم: التكلفة المستعادة من المرتجعات",
   "Net cost of sold pieces": "صافي تكلفة القطع المباعة",
-  "Gold value uses the recorded gold charge and the gold price at sale. Discounts are already included in collected prices. Returns reverse their original sale valuation in the return month.":
-    "تحتسب قيمة الذهب من غرامات الذهب المستحقة المسجّلة وسعر الذهب عند البيع. الأسعار المحصلة تشمل الخصم مسبقاً. تعكس المرتجعات تقييم البيع الأصلي في شهر الإرجاع.",
+  "Gold value uses the recorded gold charge and the gold price at sale. Collected prices include discounts. Returns reverse the original sale valuation on the return date.":
+    "تحتسب قيمة الذهب من غرامات الذهب المستحقة المسجّلة وسعر الذهب عند البيع. الأسعار المحصلة تشمل الخصم. تعكس المرتجعات تقييم البيع الأصلي في تاريخ الإرجاع.",
   "Supplier payments and owner withdrawals are balance movements, not profit expenses.":
     "دفعات المورد ومسحوبات المالك حركات أرصدة وليست مصاريف ربحية.",
   "Supplier trades — separate from profit": "تجارة الموردين — منفصلة عن الربح",
@@ -405,8 +411,12 @@ const ar: Record<string, string> = {
   "Gold receivable": "الذهب المستحق لنا",
   "Supplier bulk sales": "مبيعات الذهب بالوزن للموردين",
   "No supplier purchases this month.": "لا توجد مشتريات من الموردين هذا الشهر.",
+  "No supplier purchases on this day.":
+    "لا توجد مشتريات من الموردين في هذا اليوم.",
   "No supplier bulk sales this month.":
     "لا توجد مبيعات ذهب بالوزن للموردين هذا الشهر.",
+  "No supplier bulk sales on this day.":
+    "لا توجد مبيعات ذهب بالوزن للموردين في هذا اليوم.",
   "We owe the supplier": "مستحقات المورد علينا",
   "The supplier owes us": "مستحقاتنا لدى المورد",
   "Fully settled": "الحساب مسدد بالكامل",
@@ -441,6 +451,8 @@ const ar: Record<string, string> = {
     "يعمل أمناء الصندوق في المعرض، ويعمل الموظفون في المصنع.",
   "Sign out": "تسجيل الخروج",
   Search: "بحث",
+  "Invoice, barcode, product, weight or karat":
+    "الفاتورة أو الباركود أو المنتج أو الوزن أو العيار",
   Save: "حفظ",
   Cancel: "إلغاء",
   Close: "إغلاق",

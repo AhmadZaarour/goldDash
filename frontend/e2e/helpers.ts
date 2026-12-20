@@ -12,8 +12,12 @@ export async function api(page: Page, role = "admin") {
     else if (path === "/operations/overview")
       body = { cash_usd: "125", available_pieces: 1, bulk: [], finished: [] };
     else if (path === "/operations/staff") body = [user];
-    else if (path === "/operations/profit")
+    else if (
+      path === "/operations/profit" ||
+      path === "/operations/daily-profit"
+    )
       body = {
+        day: url.searchParams.get("day") ?? "2026-06-01",
         revenue_usd: "500",
         cost_of_sales_usd: "260",
         expenses_usd: "0",
@@ -30,9 +34,13 @@ export async function api(page: Page, role = "admin") {
         stale: false,
       };
     else if (path === "/development/reset-status") body = { enabled: false };
-    else if (path === "/insights/monthly-profit")
+    else if (
+      path === "/insights/monthly-profit" ||
+      path === "/insights/daily-profit"
+    )
       body = {
         month: url.searchParams.get("month") ?? "2026-06",
+        day: url.searchParams.get("day") ?? "2026-06-01",
         timezone: "Asia/Beirut",
         service_sales_usd: "0",
         service_sales_count: 0,

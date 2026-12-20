@@ -2,7 +2,7 @@ from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response, status
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.authorization import AdminUser, CashierUser
@@ -24,6 +24,7 @@ from app.services.sale_service import (
     get_sale,
     get_sale_items,
     get_stock_sale,
+    sale_contains_item,
 )
 
 router = APIRouter(
@@ -137,8 +138,10 @@ async def list_records(
     statement = select(Sale)
     if location_id is not None:
         statement = statement.where(Sale.location_id == location_id)
-    if q:
-        statement = statement.where(Sale.invoice_number.icontains(q, autoescape=True))
+    if q and (query := q.strip()):
+        statement = statement.where(
+            or_(Sale.invoice_number.icontains(query, autoescape=True), sale_contains_item(query))
+        )
     return await paginate(db, statement.order_by(Sale.id), response, limit, offset)
 
 

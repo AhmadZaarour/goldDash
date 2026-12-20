@@ -8,6 +8,7 @@ import { useLanguage } from "./i18n";
 import { useCan, useUser, useWorkspace, useWorkspaceMode } from "./session";
 import { useGoldQuote } from "./gold-price";
 import { useLocationValues } from "./location-settings";
+import { ProfitPeriodFields, useProfitPeriod } from "./profit";
 import {
   Busy,
   DataList,
@@ -890,15 +891,22 @@ export function WorkspaceReports() {
   const { t } = useLanguage();
   const unit = useWorkspace();
   const now = new Date();
-  const [month, setMonth] = useState(
+  const picker = useProfitPeriod(
     `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`,
   );
+  const { period, daily, value, enabled } = picker;
   const [company, setCompany] = useState(false);
   const report = useQuery({
-    queryKey: ["list", "workspace-profit", month, company],
-    queryFn: () =>
-      get<Row>(`/operations/profit?month=${month}&company=${company}`),
-    enabled: /^\d{4}-(0[1-9]|1[0-2])$/.test(month),
+    queryKey: ["list", "workspace-profit", period, value, company],
+    queryFn: () => {
+      const params = new URLSearchParams();
+      if (value) params.set(period, value);
+      params.set("company", String(company));
+      return get<Row>(
+        `/operations/${daily ? "daily-profit" : "profit"}?${params}`,
+      );
+    },
+    enabled,
   });
   return (
     <>
@@ -911,14 +919,12 @@ export function WorkspaceReports() {
         }
       />
       <div className="filters">
-        <label>
-          {t("Month")}
-          <input
-            type="month"
-            value={month}
-            onChange={(e) => setMonth(e.target.value)}
-          />
-        </label>
+        <ProfitPeriodFields
+          picker={picker}
+          defaultValue={
+            report.data ? String(report.data[period] ?? "") : undefined
+          }
+        />
         {combined && (
           <label>
             {t("Report")}

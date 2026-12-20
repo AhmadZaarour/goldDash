@@ -1,4 +1,6 @@
+from datetime import date
 from decimal import Decimal
+
 from pydantic import BaseModel
 
 
@@ -15,8 +17,7 @@ class SupplierPurchase(BaseModel):
     making_usd: Decimal
 
 
-class MonthlyProfit(BaseModel):
-    month: str
+class ProfitTotals(BaseModel):
     timezone: str
     location_id: int | None
     service_sales_usd: Decimal
@@ -35,3 +36,11 @@ class MonthlyProfit(BaseModel):
     net_profit_usd: Decimal
     supplier_sales: list[SupplierTrade]
     supplier_purchases: list[SupplierPurchase]
+
+
+class MonthlyProfit(ProfitTotals):
+    month: str
+
+
+class DailyProfit(ProfitTotals):
+    day: date

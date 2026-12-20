@@ -31,6 +31,7 @@ export async function startBarcodeCamera(
     signal: AbortSignal;
     deviceId?: string;
     allowInventoryQr?: boolean;
+    continuous?: boolean;
     onRead: (barcode: string, isItf: boolean) => void;
     onInvalid: () => void;
     onInterrupted: () => void;
@@ -73,6 +74,7 @@ export async function startBarcodeCamera(
   });
   let controls: IScannerControls | undefined;
   let stopped = false;
+  let lastCode: string | undefined;
   const stop = () => {
     if (stopped) return;
     stopped = true;
@@ -117,7 +119,12 @@ export async function startBarcodeCamera(
             options.onInvalid();
             return;
           }
-          stop();
+          if (options.continuous) {
+            if (code === lastCode) return;
+            lastCode = code;
+          } else {
+            stop();
+          }
           options.onRead(code, format === BarcodeFormat.ITF);
         } else if (
           error &&

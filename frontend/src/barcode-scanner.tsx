@@ -4,12 +4,14 @@ import { useLanguage } from "./i18n";
 import { Modal } from "./ui";
 import { cameraErrorMessage, startBarcodeCamera } from "./barcode-camera";
 
-function CameraScanner({
+export function CameraScanner({
   onRead,
   allowInventoryQr,
+  continuous = false,
 }: {
   onRead: (barcode: string, isItf: boolean) => void;
   allowInventoryQr: boolean;
+  continuous?: boolean;
 }) {
   const { t } = useLanguage();
   const video = useRef<HTMLVideoElement>(null);
@@ -63,6 +65,7 @@ function CameraScanner({
           signal: controller.signal,
           deviceId,
           allowInventoryQr,
+          continuous,
           onRead: (barcode, isItf) => onReadRef.current(barcode, isItf),
           onInvalid: () => setInvalid(true),
           onInterrupted: () => {
@@ -92,7 +95,7 @@ function CameraScanner({
       document.removeEventListener("visibilitychange", visibility);
       window.removeEventListener("pagehide", pause);
     };
-  }, [deviceId, attempt, allowInventoryQr]);
+  }, [deviceId, attempt, allowInventoryQr, continuous]);
 
   return (
     <div className="barcode-camera">
@@ -159,7 +162,11 @@ function CameraScanner({
         </button>
       )}
       <p className="muted small">
-        {t("The camera closes after one scan. Images stay on your device.")}
+        {t(
+          continuous
+            ? "The camera keeps scanning until you stop it. Images stay on your device."
+            : "The camera closes after one scan. Images stay on your device.",
+        )}
       </p>
     </div>
   );

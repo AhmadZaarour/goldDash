@@ -172,16 +172,22 @@ export function WorkspaceSummary({
   const unit = useWorkspace();
   const can = useCan();
   const query = useQuery({
-    queryKey: ["list", "workspace-overview"],
+    queryKey: ["list", "workspace-overview", unit],
     queryFn: () =>
       get<{
         cash_usd: string;
         available_pieces: number;
         bulk: Row[];
         finished?: Row[];
+        gold_replacement?: {
+          sold_24k: string;
+          purchased_24k: string;
+          balance_24k: string;
+        } | null;
       }>("/operations/overview"),
   });
   if (unit === "legacy") return null;
+  const replacement = query.data?.gold_replacement;
   return (
     <section className="panel">
       <h2>
@@ -228,6 +234,18 @@ export function WorkspaceSummary({
               .toFixed(3)}
           </strong>
         </div>
+        {unit === "showroom" && replacement && (
+          <div className="stat compact">
+            <span>{t("Gold replacement balance (g 24K)")}</span>
+            <strong dir="ltr">{replacement.balance_24k}</strong>
+            <small>
+              {t("Sold after returns")} <bdi>{replacement.sold_24k}</bdi>
+              {" · "}
+              {t("Bulk gold repurchased")}{" "}
+              <bdi>{replacement.purchased_24k}</bdi>
+            </small>
+          </div>
+        )}
       </div>
       {can.admin && (
         <div className="operations-actions">

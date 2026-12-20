@@ -278,6 +278,15 @@ async def test_returns_and_resale_are_accounted_in_their_own_month(
     assert Decimal(may["refunds_usd"]) == 180
     assert Decimal(may["restored_cost_usd"]) == Decimal("170.50")
     assert Decimal(may["net_profit_usd"]) == Decimal("-9.50")
+    returned_day = (
+        await client.get(
+            "/api/v1/insights/daily-profit",
+            params={"day": "2026-05-05", "location_id": sale.location_id},
+        )
+    ).json()
+    assert returned_day["customer_sales_count"] == 0
+    assert returned_day["returned_items_count"] == 1
+    assert returned_day["net_profit_usd"] == may["net_profit_usd"]
     april = (await client.get(URL, params={"month": "2026-04"})).json()
     assert Decimal(april["net_profit_usd"]) == Decimal("29.50")
     purchase_market_quote["gram_24k_usd"] = "90"
@@ -329,6 +338,26 @@ async def test_calendar_timezone_boundaries_and_invalid_month(
     may = (await client.get(URL, params={"month": "2026-05"})).json()
     assert Decimal(may["net_profit_usd"]) == -10
 
+    for daily_path, monthly_path, profit_key in (
+        ("/insights/daily-profit", "/insights/monthly-profit", "net_profit_usd"),
+        ("/operations/daily-profit", "/operations/profit", "profit_usd"),
+    ):
+        april_day = await client.get(f"/api/v1{daily_path}", params={"day": "2026-04-01"})
+        april_month = await client.get(f"/api/v1{monthly_path}", params={"month": "2026-04"})
+        assert april_day.status_code == april_month.status_code == 200
+        assert april_day.json()["day"] == "2026-04-01"
+        assert april_day.json()["timezone"] == "Asia/Beirut"
+        assert april_day.json()[profit_key] == april_month.json()[profit_key]
+        previous_day = await client.get(f"/api/v1{daily_path}", params={"day": "2026-03-31"})
+        assert previous_day.status_code == 200
+        assert Decimal(previous_day.json()[profit_key]) == 0
+        next_month = await client.get(f"/api/v1{daily_path}", params={"day": "2026-05-01"})
+        assert Decimal(next_month.json()[profit_key]) == -10
+        for invalid in ("2026-02-30", "9999-12-31"):
+            assert (
+                await client.get(f"/api/v1{daily_path}", params={"day": invalid})
+            ).status_code == 422
+
     class FixedDateTime(datetime):
         @classmethod
         def now(cls, tz=None):
@@ -338,6 +367,10 @@ async def test_calendar_timezone_boundaries_and_invalid_month(
     current = await client.get(URL)
     assert current.status_code == 200
     assert current.json() == may
+    current_day = await client.get("/api/v1/insights/daily-profit")
+    assert current_day.status_code == 200
+    assert current_day.json()["day"] == "2026-05-01"
+    assert Decimal(current_day.json()["net_profit_usd"]) == -10
     assert (
         Decimal((await client.get(URL, params={"month": "2026-12"})).json()["net_profit_usd"]) == 0
     )

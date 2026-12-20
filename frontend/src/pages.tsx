@@ -1463,19 +1463,7 @@ function TradeDetail({
       const rows = await get<Row[]>(
         (purchase ? "/purchases/items/" : "/sales/item/") + record.id,
       );
-      if (rows.length) {
-        if (purchase) {
-          const inv = await list("/inventory/items", {
-            purchase_id: record.id,
-            limit: 100,
-          });
-          return rows.map((r) => ({
-            ...r,
-            barcode: inv.rows.find((i) => i.purchase_item_id === r.id)?.barcode,
-          }));
-        }
-        return rows;
-      }
+      if (rows.length) return rows;
       return [
         await get<Row>(
           (purchase ? "/purchases/stock/" : "/sales/stock/") + record.id,
@@ -1535,6 +1523,7 @@ function TradeDetail({
                 .filter(
                   ([key, value]) =>
                     value != null &&
+                    !(key === "product_id" && row.product_name != null) &&
                     !(
                       purchase &&
                       key === "gold_charge_in_grams" &&
@@ -1543,6 +1532,9 @@ function TradeDetail({
                     [
                       "barcode",
                       "product_id",
+                      "product_name",
+                      "sku",
+                      "karat",
                       "inventory_item_id",
                       "weight",
                       "gold_charge_in_grams",
@@ -1562,6 +1554,9 @@ function TradeDetail({
                           {
                             barcode: "Barcode",
                             product_id: "Product",
+                            product_name: "Product",
+                            sku: "SKU",
+                            karat: "Karat",
                             inventory_item_id: "Items",
                             weight: "Weight (g)",
                             gold_charge_in_grams: "Gold charge (g)",
@@ -1578,7 +1573,11 @@ function TradeDetail({
                         )[key],
                       )}
                     </span>
-                    <strong>{text(value)}</strong>
+                    <strong>
+                      <bdi>
+                        {key === "karat" ? `${text(value)}K` : text(value)}
+                      </bdi>
+                    </strong>
                   </div>
                 ))}
             </div>
@@ -1740,6 +1739,7 @@ export function Trades({ purchase = false }: { purchase?: boolean }) {
         <DataList
           path={purchase ? "/purchases" : "/sales"}
           params={loc ? { location_id: loc } : {}}
+          searchPlaceholder="Invoice, barcode, product, weight or karat"
           columns={[
             { key: "id", label: "ID" },
             { key: "invoice_number", label: "Invoice number" },

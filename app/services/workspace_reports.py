@@ -1,12 +1,12 @@
 """Recorded-cost margins; internal revenue is excluded from company results."""
 
-from datetime import UTC, datetime
+from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
-from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, select
 
 from app.core.config import settings
+from app.core.report_period import day_bounds, month_bounds
 from app.core.workspace import in_workspace
 from app.models import CashEntry, InventoryItem, ItemReturn, PurchaseItem, Sale, SaleItem, SaleStock
 from app.models.factory import FactoryWeightLine
@@ -18,14 +18,6 @@ ZERO = Decimal(0)
 
 def money(value):
     return Decimal(value).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-
-
-def bounds(month):
-    year, number = map(int, month.split("-"))
-    zone = ZoneInfo(settings.report_timezone)
-    return datetime(year, number, 1, tzinfo=zone).astimezone(UTC), datetime(
-        year + (number == 12), number % 12 + 1, 1, tzinfo=zone
-    ).astimezone(UTC)
 
 
 def legacy_cost(purchase, produced):
@@ -136,8 +128,13 @@ async def unit_report(db, unit, start, end, location_id=None, *, company=False):
     }
 
 
-async def profit_report(db, month, unit, location_id=None):
-    start, end = bounds(month)
+async def profit_report(db, period: str | date, unit, location_id=None):
+    if isinstance(period, date):
+        start, end = day_bounds(period)
+        reporting_period = {"day": period}
+    else:
+        start, end = month_bounds(period)
+        reporting_period = {"month": period}
     if unit != "company":
         result = await unit_report(db, unit, start, end, location_id)
     else:
@@ -168,7 +165,7 @@ async def profit_report(db, month, unit, location_id=None):
         )
     return {
         **result,
-        "month": month,
+        **reporting_period,
         "timezone": settings.report_timezone,
         "cost_method": (
             "Recorded acquisition / production cost; company report excludes internal trade"

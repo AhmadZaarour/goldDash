@@ -118,6 +118,10 @@ class PurchaseResponse(BaseModel):
 
 
 class PurchaseItemResponse(BaseModel):
+    barcode: str | None = None
+    product_name: str | None = None
+    sku: str | None = None
+    karat: int | None = None
     gold_charge_24k: Decimal | None = None
     model_config = ConfigDict(from_attributes=True)
 

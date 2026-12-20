@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 from decimal import ROUND_HALF_UP, Decimal
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -9,7 +9,9 @@ from app.core.workspace import active_unit, require_workspace
 from app.models.cashLedger import CashEntry
 from app.models.goldPurities import GoldPurity
 from app.models.inventoryBalance import InventoryBalance
+from app.models.inventoryItem import InventoryItem
 from app.models.photoUpload import PhotoUpload
+from app.models.product import Product
 from app.models.purchase import Purchase
 from app.models.purchaseItem import PurchaseItem
 from app.models.purchaseStock import PurchaseStock
@@ -20,6 +22,7 @@ from app.schemas.inventory import (
 )
 from app.schemas.purchases import (
     PurchaseCreate,
+    PurchaseItemResponse,
     PurchaseStockCreate,
 )
 from app.services.customer_pricing import snapshot, trade_quote
@@ -33,6 +36,7 @@ from app.services.inventory_service import (
 from app.services.product_inventory_type import validate_purchase_product
 from app.services.settlement_resources import available_cash
 from app.services.supplier_ledger_service import post_entry
+from app.services.trade_item_search import item_matches
 from app.services.transaction_validation import require_active_location, require_active_supplier
 
 
@@ -250,18 +254,57 @@ async def get_purchase(
     )
 
 
+def _purchase_piece_details():
+    # The purchase owns this history regardless of the linked piece's current workspace.
+    inventory = InventoryItem.__table__
+    return (
+        select(PurchaseItem, inventory.c.barcode, Product.name, Product.sku, GoldPurity.karat)
+        .select_from(PurchaseItem)
+        .outerjoin(inventory, inventory.c.purchase_item_id == PurchaseItem.id)
+        .join(Product, Product.id == PurchaseItem.product_id)
+        .join(GoldPurity, GoldPurity.id == Product.purity_id)
+    )
+
+
+def purchase_contains_item(query: str):
+    pieces = _purchase_piece_details()
+    piece_match = (
+        pieces.with_only_columns(PurchaseItem.id)
+        .where(
+            PurchaseItem.purchase_id == Purchase.id,
+            item_matches(query, PurchaseItem.weight, pieces.selected_columns.barcode),
+        )
+        .correlate(Purchase)
+        .exists()
+    )
+    bulk_match = (
+        select(PurchaseStock.id)
+        .join(Product, Product.id == PurchaseStock.product_id)
+        .join(GoldPurity, GoldPurity.id == Product.purity_id)
+        .where(PurchaseStock.purchase_id == Purchase.id, item_matches(query, PurchaseStock.weight))
+        .correlate(Purchase)
+        .exists()
+    )
+    return or_(piece_match, bulk_match)
+
+
 async def get_purchase_items(
     db: AsyncSession,
     purchase_id: int,
-) -> list[PurchaseItem]:
+) -> list[PurchaseItemResponse]:
     if await db.get(Purchase, purchase_id) is None:
         return []
-    result = await db.scalars(
-        select(PurchaseItem)
+    result = await db.execute(
+        _purchase_piece_details()
         .where(PurchaseItem.purchase_id == purchase_id)
         .order_by(PurchaseItem.id)
     )
-    return list(result.all())
+    return [
+        PurchaseItemResponse.model_validate(line).model_copy(
+            update=dict(barcode=barcode, product_name=name, sku=sku, karat=karat)
+        )
+        for line, barcode, name, sku, karat in result
+    ]
 
 
 async def get_purchase_stock(

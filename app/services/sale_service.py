@@ -1,13 +1,16 @@
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.cashLedger import CashEntry
 from app.models.goldPurities import GoldPurity
 from app.models.inventoryBalance import InventoryBalance
 from app.models.inventoryItem import InventoryItem
+from app.models.operations import ProductionPiece
+from app.models.product import Product
+from app.models.purchaseItem import PurchaseItem
 from app.models.saleItem import SaleItem
 from app.models.sales import Sale
 from app.models.saleStock import SaleStock
@@ -19,6 +22,7 @@ from app.schemas.inventoryBalance import (
 )
 from app.schemas.sales import (
     SaleCreate,
+    SaleItemResponse,
     SaleStockCreate,
 )
 from app.services.customer_pricing import snapshot, trade_quote
@@ -30,6 +34,7 @@ from app.services.inventoryBalance_service import (
     inventory_balance_update,
 )
 from app.services.supplier_ledger_service import post_entry
+from app.services.trade_item_search import item_matches
 from app.services.transaction_validation import require_active_location, require_active_supplier
 
 
@@ -210,16 +215,54 @@ async def get_sale(
     )
 
 
+def _sale_piece_details():
+    # Read the linked piece even if it moved after the sale. SaleItem scopes the history.
+    inventory = InventoryItem.__table__
+    return (
+        select(
+            SaleItem,
+            inventory.c.barcode,
+            func.coalesce(PurchaseItem.weight, ProductionPiece.weight).label("weight"),
+            Product.name,
+            Product.sku,
+            GoldPurity.karat,
+        )
+        .select_from(SaleItem)
+        .join(inventory, inventory.c.id == SaleItem.inventory_item_id)
+        .outerjoin(PurchaseItem, PurchaseItem.id == inventory.c.purchase_item_id)
+        .outerjoin(ProductionPiece, ProductionPiece.id == inventory.c.production_piece_id)
+        .outerjoin(
+            Product,
+            Product.id == func.coalesce(PurchaseItem.product_id, ProductionPiece.product_id),
+        )
+        .outerjoin(GoldPurity, GoldPurity.id == Product.purity_id)
+    )
+
+
+def sale_contains_item(query: str):
+    pieces = _sale_piece_details()
+    columns = pieces.selected_columns
+    return (
+        pieces.with_only_columns(SaleItem.id)
+        .where(SaleItem.sale_id == Sale.id, item_matches(query, columns.weight, columns.barcode))
+        .correlate(Sale)
+        .exists()
+    )
+
+
 async def get_sale_items(
     db: AsyncSession,
     sale_id: int,
-) -> list[SaleItem]:
-    result = await db.scalars(
-        select(SaleItem).where(
-            SaleItem.sale_id == sale_id,
-        )
+) -> list[SaleItemResponse]:
+    result = await db.execute(
+        _sale_piece_details().where(SaleItem.sale_id == sale_id).order_by(SaleItem.id)
     )
-    return list(result.all())
+    return [
+        SaleItemResponse.model_validate(line).model_copy(
+            update=dict(barcode=barcode, weight=weight, product_name=name, sku=sku, karat=karat)
+        )
+        for line, barcode, weight, name, sku, karat in result
+    ]
 
 
 async def get_stock_sale(

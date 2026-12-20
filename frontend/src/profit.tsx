@@ -12,7 +12,8 @@ import {
 } from "./ui";
 
 interface ProfitReport {
-  month: string;
+  month?: string;
+  day?: string;
   timezone: string;
   service_sales_usd: string;
   service_sales_count: number;
@@ -41,44 +42,89 @@ interface ProfitReport {
   }[];
 }
 
+export function useProfitPeriod(initialMonth: string | null = null) {
+  const [period, setPeriod] = useState<"month" | "day">("month");
+  const [month, setMonth] = useState(initialMonth);
+  const [day, setDay] = useState<string | null>(null);
+  const daily = period === "day";
+  const value = daily ? day : month;
+  const valid = daily ? /^\d{4}-\d{2}-\d{2}$/ : /^\d{4}-(0[1-9]|1[0-2])$/;
+  return {
+    period,
+    setPeriod,
+    daily,
+    value,
+    setValue: daily ? setDay : setMonth,
+    enabled: value === null || valid.test(value),
+  };
+}
+
+export function ProfitPeriodFields({
+  picker,
+  defaultValue,
+}: {
+  picker: ReturnType<typeof useProfitPeriod>;
+  defaultValue?: string;
+}) {
+  const { t } = useLanguage();
+  return (
+    <>
+      <label>
+        {t("Period")}
+        <select
+          value={picker.period}
+          onChange={(e) =>
+            picker.setPeriod(e.target.value === "day" ? "day" : "month")
+          }
+        >
+          <option value="month">{t("Month")}</option>
+          <option value="day">{t("Day")}</option>
+        </select>
+      </label>
+      <label>
+        {t(picker.daily ? "Day" : "Month")}
+        <input
+          type={picker.daily ? "date" : "month"}
+          value={picker.value ?? defaultValue ?? ""}
+          onChange={(e) => picker.setValue(e.target.value)}
+        />
+      </label>
+    </>
+  );
+}
+
 export function MonthlyProfitView() {
   const { t } = useLanguage();
-  const [month, setMonth] = useState<string | null>(null);
+  const picker = useProfitPeriod();
+  const { period, daily, value, enabled } = picker;
   const [location, setLocation] = useState("");
   const report = useQuery({
-    queryKey: ["list", "monthly-profit", month, location],
+    queryKey: ["list", "showroom-profit", period, value, location],
     queryFn: () => {
       const params = new URLSearchParams();
-      if (month) params.set("month", month);
+      if (value) params.set(period, value);
       if (location) params.set("location_id", location);
       const query = params.toString();
       return get<ProfitReport>(
-        "/insights/monthly-profit" + (query ? "?" + query : ""),
+        `/insights/${daily ? "daily" : "monthly"}-profit` +
+          (query ? "?" + query : ""),
       );
     },
-    enabled: month === null || /^\d{4}-(0[1-9]|1[0-2])$/.test(month),
-    refetchInterval: month === null ? 60_000 : false,
-    refetchOnWindowFocus: month === null ? "always" : false,
+    enabled,
+    refetchInterval: value === null ? 60_000 : false,
+    refetchOnWindowFocus: value === null ? "always" : false,
   });
   const data = report.data;
   return (
     <section className="panel">
-      <h2>{t("Monthly profit")}</h2>
+      <h2>{t(daily ? "Daily profit" : "Monthly profit")}</h2>
       <p>
         {t(
           "Customer sales valued at the gold price recorded at sale, after making costs and shop expenses.",
         )}
       </p>
       <div className="filters">
-        <label>
-          {t("Month")}
-          <input
-            type="month"
-            aria-label={t("Month")}
-            value={month ?? data?.month ?? ""}
-            onChange={(e) => setMonth(e.target.value)}
-          />
-        </label>
+        <ProfitPeriodFields picker={picker} defaultValue={data?.[period]} />
         <label>
           {t("Location")}
           <Select
@@ -93,14 +139,26 @@ export function MonthlyProfitView() {
           />
         </label>
       </div>
-      {month === "" && <p>{t("Choose a month to see profit.")}</p>}
+      {value === "" && (
+        <p>
+          {t(
+            daily
+              ? "Choose a day to see profit."
+              : "Choose a month to see profit.",
+          )}
+        </p>
+      )}
       {report.isFetching && <Busy />}
       <ErrorBox error={report.error} />
       {data && (
         <>
           <small>
             {t("Reporting timezone")}: <bdi>{data.timezone}</bdi> ·{" "}
-            {t("The current month includes transactions recorded so far.")}
+            {t(
+              daily
+                ? "The current day includes transactions recorded so far."
+                : "The current month includes transactions recorded so far.",
+            )}
           </small>
           <div className="stats">
             {(
@@ -145,7 +203,7 @@ export function MonthlyProfitView() {
           <p>
             <small>
               {t(
-                "Gold value uses the recorded gold charge and the gold price at sale. Discounts are already included in collected prices. Returns reverse their original sale valuation in the return month.",
+                "Gold value uses the recorded gold charge and the gold price at sale. Collected prices include discounts. Returns reverse the original sale valuation on the return date.",
               )}
             </small>
           </p>
@@ -172,7 +230,13 @@ export function MonthlyProfitView() {
               </p>
             ))
           ) : (
-            <p>{t("No supplier purchases this month.")}</p>
+            <p>
+              {t(
+                daily
+                  ? "No supplier purchases on this day."
+                  : "No supplier purchases this month.",
+              )}
+            </p>
           )}
           <h4>{t("Supplier bulk sales")}</h4>
           {data.supplier_sales.length ? (
@@ -185,7 +249,13 @@ export function MonthlyProfitView() {
               </p>
             ))
           ) : (
-            <p>{t("No supplier bulk sales this month.")}</p>
+            <p>
+              {t(
+                daily
+                  ? "No supplier bulk sales on this day."
+                  : "No supplier bulk sales this month.",
+              )}
+            </p>
           )}
         </>
       )}

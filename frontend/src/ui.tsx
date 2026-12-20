@@ -388,6 +388,7 @@ export function DataList({
   edit,
   actions,
   searchable = true,
+  searchPlaceholder = "Search",
   local = false,
 }: {
   path: string;
@@ -397,6 +398,7 @@ export function DataList({
   edit?: (r: Row) => void;
   actions?: (r: Row) => ReactNode;
   searchable?: boolean;
+  searchPlaceholder?: string;
   local?: boolean;
 }) {
   const { t } = useLanguage();
@@ -438,7 +440,7 @@ export function DataList({
             <Search size={17} />
             <input
               aria-label={t("Search")}
-              placeholder={t("Search")}
+              placeholder={t(searchPlaceholder)}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />

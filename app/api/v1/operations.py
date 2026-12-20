@@ -1,12 +1,15 @@
 """HTTP validation and authorization for workspace operations."""
 
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.authorization import AdminUser, EmployeeUser
+from app.core.config import settings
 from app.core.database import get_db
 from app.core.dependencies import CurrentUser
 from app.core.workspace import active_unit, require_workspace
@@ -362,6 +365,19 @@ async def profit(
     location_id: int | None = Query(None, gt=0),
 ):
     return await queries.profit(db, month, company, location_id)
+
+
+@router.get("/daily-profit")
+async def daily_profit(
+    db: Database,
+    user: AdminUser,
+    day: date | None = None,
+    company: bool = False,
+    location_id: int | None = Query(None, gt=0),
+):
+    if day is None:
+        day = datetime.now(ZoneInfo(settings.report_timezone)).date()
+    return await queries.profit(db, day, company, location_id)
 
 
 @router.get("/internal-resources")

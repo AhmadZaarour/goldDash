@@ -1,5 +1,6 @@
 """Workspace queries, history and report serialization."""
 
+from datetime import date
 from decimal import Decimal
 
 from fastapi import HTTPException, Response
@@ -198,7 +199,7 @@ async def legacy(
 
 
 async def profit(
-    db: AsyncSession, month: str, company: bool = False, location_id: int | None = None
+    db: AsyncSession, period: str | date, company: bool = False, location_id: int | None = None
 ):
     from app.services.workspace_reports import profit_report
 
@@ -208,9 +209,10 @@ async def profit(
             409, "Classify historical ownership before using workspace profit reports"
         )
     try:
-        result = await profit_report(db, month, unit, location_id)
+        result = await profit_report(db, period, unit, location_id)
     except (ValueError, OverflowError) as error:
-        raise HTTPException(422, "Invalid reporting month") from error
+        label = "day" if isinstance(period, date) else "month"
+        raise HTTPException(422, f"Invalid reporting {label}") from error
     return {
         key: str(value) if isinstance(value, Decimal) else value for key, value in result.items()
     }
